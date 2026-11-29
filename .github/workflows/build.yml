@@ -139,6 +139,22 @@ jobs:
             missing=1
           fi
 
+          # An app with no icon builds and runs fine, and is then rejected at
+          # upload for a missing CFBundleIconName and missing 120x120/152x152
+          # icons. Catch it here instead.
+          if plutil -extract CFBundleIconName raw "$app/Info.plist" >/dev/null 2>&1; then
+            echo "  ok       Info.plist declares CFBundleIconName"
+          else
+            echo "::error::Info.plist has no CFBundleIconName; the asset catalog has no app icon"
+            missing=1
+          fi
+          if ls "$app"/AppIcon*.png >/dev/null 2>&1; then
+            echo "  ok       $(ls "$app"/AppIcon*.png | wc -l | tr -d ' ') app icon sizes generated"
+          else
+            echo "::error::No AppIcon*.png in the bundle"
+            missing=1
+          fi
+
           echo
           echo "App bundle size: $(du -sh "$app" | cut -f1)"
           exit $missing
