@@ -95,7 +95,13 @@ App Store Connect → **Users and Access** → **Integrations** → **App Store
 Connect API** → **+**.
 
 - Name: `GitHub Actions`
-- Access: **App Manager**
+- Access: **Admin**
+
+The role matters. Cloud-managed distribution signing is refused for an App
+Manager key, and `xcodebuild -exportArchive` reports it as `No signing
+certificate "iOS Distribution" found` plus `Cloud signing permission error`
+— after a successful archive, which makes it look like a build problem rather
+than a permissions one.
 
 Download the `.p8` file. **Apple lets you download it exactly once.** Note the
 **Key ID** next to it and the **Issuer ID** shown at the top of the page.
@@ -168,8 +174,14 @@ installable as soon as Apple finishes processing them, usually a few minutes.
 
 GitHub → **Actions** → **TestFlight** → **Run workflow**.
 
-The first run takes longer than later ones because it creates the signing
-certificate and provisioning profile on Apple's side. When it finishes, Apple
+Note that the workflow must exist on the **default branch** for the Run
+workflow button to appear at all — `workflow_dispatch` is only offered for
+workflows on `main`.
+
+The archive is built unsigned-for-distribution and then signed at export,
+where `destination: upload` hands the build straight to App Store Connect in
+the same step. The first run takes longer because Apple creates the signing
+certificate and provisioning profile during it. When it finishes, Apple
 processes the build and emails you.
 
 On the phone: install **TestFlight** from the App Store, sign in with the same
