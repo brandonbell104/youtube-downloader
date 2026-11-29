@@ -214,8 +214,9 @@ else
     warn "yt_dlp/update.py not found; skipping the self-update stub."
 fi
 
-say "Adding the bridge module"
+say "Adding the bridge and bootstrap modules"
 cp "${ROOT}/Scripts/ytdlp_bridge.py" "${PACKAGES_DEST}/ytdlp_bridge.py"
+cp "${ROOT}/Scripts/ytdlphub_bootstrap.py" "${PACKAGES_DEST}/ytdlphub_bootstrap.py"
 
 say "Trimming packages"
 find "${PACKAGES_DEST}" -name '__pycache__' -type d -prune -exec rm -rf {} + 2>/dev/null || true
