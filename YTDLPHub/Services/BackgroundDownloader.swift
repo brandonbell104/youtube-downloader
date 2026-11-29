@@ -15,7 +15,7 @@ enum DownloadFailure: LocalizedError {
         switch self {
         case .httpStatus(let code):
             if code == 403 {
-                return "The media link was rejected (HTTP 403). These links expire quickly — try the download again."
+                return "The media host refused the download (HTTP 403). The link is tied to the app that requested it, and these links also expire within a few hours — try resolving the video again."
             }
             return "The server refused the download (HTTP \(code))."
         case .couldNotStore(let message):
@@ -58,8 +58,19 @@ final class BackgroundDownloader: NSObject {
 
     func start(jobID: UUID, slot: DownloadSlot, stream: StreamOption) {
         var request = URLRequest(url: stream.url)
-        request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue(Self.fallbackUserAgent, forHTTPHeaderField: "User-Agent")
         request.setValue("*/*", forHTTPHeaderField: "Accept")
+
+        // The resolver knows which client identity the URL was issued to, and
+        // googlevideo refuses a URL fetched as anyone else. Whatever it sends
+        // wins over the defaults above.
+        for (field, value) in stream.headers ?? [:] where Self.isSafeToSet(field) {
+            request.setValue(value, forHTTPHeaderField: field)
+        }
+
+        // Set last, and deliberately not overridable: a compressed response
+        // makes the expected byte count disagree with what lands on disk, and
+        // media is already compressed so there is nothing to gain.
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
 
         let task = session.downloadTask(with: request)
@@ -89,10 +100,23 @@ final class BackgroundDownloader: NSObject {
         return Set(tasks.compactMap { Ticket($0.taskDescription)?.jobID })
     }
 
-    // Matching the desktop browser is enough for googlevideo; the media hosts
-    // reject requests with no user agent at all.
-    private static let userAgent =
+    /// Used only when a stream carries no User-Agent of its own. The media
+    /// hosts reject requests with no user agent at all, but a URL that was
+    /// issued to a specific client needs that client's agent, not this one.
+    private static let fallbackUserAgent =
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36"
+
+    /// URLSession owns these: setting them is either ignored or corrupts the
+    /// request. `Cookie` is dropped on purpose rather than forwarded.
+    private static let reservedHeaders: Set<String> = [
+        "content-length", "host", "connection", "transfer-encoding",
+        "proxy-authenticate", "proxy-authorization", "cookie",
+        "accept-encoding",
+    ]
+
+    private static func isSafeToSet(_ field: String) -> Bool {
+        !reservedHeaders.contains(field.lowercased())
+    }
 
     /// The bit of state that rides along with a task.
     struct Ticket {
