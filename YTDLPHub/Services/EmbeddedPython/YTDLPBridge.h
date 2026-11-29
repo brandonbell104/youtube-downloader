@@ -38,6 +38,24 @@ typedef NS_ERROR_ENUM(YTDLPBridgeErrorDomain, YTDLPBridgeErrorCode) {
 /// rather than through `error`.
 - (nullable NSString *)resolveJSONForURL:(NSString *)url error:(NSError **)error;
 
+/// Runs `ytdlp_bridge.download(url, formatID, destination)`, letting yt-dlp
+/// fetch the bytes itself rather than handing the URL to URLSession.
+///
+/// Blocks for the whole transfer and holds the interpreter, so call it from a
+/// thread of its own. The transfer dies if iOS suspends the app, so the caller
+/// is responsible for keeping the screen awake.
+///
+/// Cancel with `requestCancelOfDownloadTo:`; the lock is held here for the
+/// duration, so cancellation cannot come through another call.
+- (nullable NSString *)downloadJSONForURL:(NSString *)url
+                                 formatID:(NSString *)formatID
+                              destination:(NSString *)destination
+                                    error:(NSError **)error;
+
+/// Asks an in-flight download to stop, by writing the sentinel the Python side
+/// checks on each progress callback. Safe to call from any thread.
+- (void)requestCancelOfDownloadTo:(NSString *)destination;
+
 @end
 
 NS_ASSUME_NONNULL_END

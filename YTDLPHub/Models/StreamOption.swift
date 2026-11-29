@@ -35,6 +35,12 @@ struct StreamOption: Codable, Identifiable, Hashable {
     /// it impersonated. Optional so that jobs persisted before this existed
     /// still decode.
     var headers: [String: String]?
+    /// The page this stream came from, set only when yt-dlp resolved it.
+    ///
+    /// Presence is the signal that `id` is a yt-dlp format id and that yt-dlp
+    /// can therefore be asked to fetch this stream itself. The built-in
+    /// extractor leaves it nil, so its streams always go through URLSession.
+    var sourceURL: String?
 
     var hasVideo: Bool { kind != .audioOnly }
     var hasAudio: Bool { kind != .videoOnly }

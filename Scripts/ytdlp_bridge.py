@@ -127,6 +127,84 @@ def resolve(url: str) -> str:
     return json.dumps(payload)
 
 
+def download(url: str, format_id: str, destination: str) -> str:
+    """Fetch one format to `destination`, using yt-dlp's own downloader.
+
+    The app normally resolves with yt-dlp and transfers with a background
+    URLSession, which survives the app being suspended or killed. That split
+    has a cost: the request that fetches the bytes is not the one yt-dlp would
+    have sent, and googlevideo can refuse it. Here yt-dlp does the whole job in
+    the session that did the extraction, with its own cookies, headers and
+    retries.
+
+    The trade is that this transfer dies if iOS suspends the app, so the caller
+    keeps the screen awake and treats it as foreground-only.
+
+    One format per call and no post-processing: merging stays in AVFoundation,
+    because yt-dlp would want to spawn ffmpeg and iOS does not allow it.
+
+    Cancellation is a sentinel file next to the destination rather than a flag,
+    because the interpreter lock is held for the whole download and no other
+    call can get in to set one.
+    """
+    _prepare_certificates()
+
+    try:
+        from yt_dlp import YoutubeDL
+    except Exception as exc:  # noqa: BLE001
+        return json.dumps({"error": "The bundled yt-dlp could not be loaded: %s" % exc})
+
+    cancel_marker = destination + ".cancel"
+
+    class Cancelled(Exception):
+        pass
+
+    def hook(status: dict) -> None:
+        if os.path.exists(cancel_marker):
+            raise Cancelled()
+
+    options = _options()
+    options.update({
+        "skip_download": False,
+        "format": format_id,
+        "outtmpl": destination,
+        "overwrites": True,
+        # No merging, no remuxing, no thumbnails: just the one file.
+        "postprocessors": [],
+        "writethumbnail": False,
+        "writesubtitles": False,
+        "progress_hooks": [hook],
+        # quiet does not cover the progress bar, and there is no console to
+        # draw it on inside an app.
+        "noprogress": True,
+        "consoletitle": False,
+        "retries": 3,
+        "fragment_retries": 3,
+        "continuedl": True,
+    })
+
+    try:
+        with YoutubeDL(options) as ydl:
+            ydl.download([url])
+    except Cancelled:
+        return json.dumps({"error": "cancelled", "cancelled": True})
+    except Exception as exc:  # noqa: BLE001
+        message = str(exc)
+        if message.startswith("ERROR: "):
+            message = message[len("ERROR: "):]
+        return json.dumps({"error": message})
+    finally:
+        try:
+            os.remove(cancel_marker)
+        except OSError:
+            pass
+
+    if not os.path.exists(destination):
+        return json.dumps({"error": "yt-dlp reported success but wrote no file."})
+
+    return json.dumps({"path": destination, "bytes": os.path.getsize(destination)})
+
+
 def version() -> str:
     """Return the bundled yt-dlp version, as JSON.
 

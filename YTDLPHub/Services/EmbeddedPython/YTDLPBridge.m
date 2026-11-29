@@ -68,7 +68,7 @@ static NSString *const kPackagesFolder = @"python-packages";
 #pragma mark - Public API
 
 - (nullable NSString *)ytDlpVersion {
-    NSString *json = [self callFunction:"version" withArgument:nil error:NULL];
+    NSString *json = [self callFunction:"version" withArguments:@[] error:NULL];
     if (json == nil) {
         return nil;
     }
@@ -79,13 +79,34 @@ static NSString *const kPackagesFolder = @"python-packages";
 }
 
 - (nullable NSString *)resolveJSONForURL:(NSString *)url error:(NSError **)error {
-    return [self callFunction:"resolve" withArgument:url error:error];
+    return [self callFunction:"resolve" withArguments:@[url] error:error];
+}
+
+- (nullable NSString *)downloadJSONForURL:(NSString *)url
+                                 formatID:(NSString *)formatID
+                              destination:(NSString *)destination
+                                    error:(NSError **)error {
+    // Any sentinel left behind by a previous cancelled attempt would stop this
+    // one before it starts.
+    [[NSFileManager defaultManager] removeItemAtPath:[self cancelMarkerFor:destination] error:NULL];
+    return [self callFunction:"download" withArguments:@[url, formatID, destination] error:error];
+}
+
+- (void)requestCancelOfDownloadTo:(NSString *)destination {
+    // Deliberately not routed through the queue: a download holds it for the
+    // whole transfer, so a queued cancel would arrive only once the thing it
+    // cancels had already finished.
+    [[NSData data] writeToFile:[self cancelMarkerFor:destination] atomically:YES];
+}
+
+- (NSString *)cancelMarkerFor:(NSString *)destination {
+    return [destination stringByAppendingString:@".cancel"];
 }
 
 #pragma mark - Interpreter
 
 - (nullable NSString *)callFunction:(const char *)function
-                       withArgument:(nullable NSString *)argument
+                     withArguments:(NSArray<NSString *> *)arguments
                               error:(NSError **)error {
 #if !YTDLPHUB_HAS_PYTHON
     [self populate:error
@@ -119,9 +140,29 @@ static NSString *const kPackagesFolder = @"python-packages";
             return;
         }
 
-        PyObject *value = argument != nil
-            ? PyObject_CallMethod(module, function, "s", [argument UTF8String])
-            : PyObject_CallMethod(module, function, NULL);
+        // Built as a tuple rather than a format string so the argument count
+        // is not baked in at each call site.
+        PyObject *args = PyTuple_New((Py_ssize_t)arguments.count);
+        BOOL packed = args != NULL;
+        for (NSUInteger index = 0; packed && index < arguments.count; index++) {
+            PyObject *item = PyUnicode_FromString([arguments[index] UTF8String]);
+            if (item == NULL) {
+                packed = NO;
+                break;
+            }
+            // PyTuple_SetItem steals the reference, so item is not released.
+            PyTuple_SetItem(args, (Py_ssize_t)index, item);
+        }
+
+        PyObject *value = NULL;
+        if (packed) {
+            PyObject *callable = PyObject_GetAttrString(module, function);
+            if (callable != NULL) {
+                value = PyObject_CallObject(callable, args);
+                Py_DECREF(callable);
+            }
+        }
+        Py_XDECREF(args);
         Py_DECREF(module);
 
         if (value == NULL) {

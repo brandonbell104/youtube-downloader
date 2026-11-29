@@ -26,6 +26,13 @@ struct SettingsView: View {
                     }
                     Toggle("Confirm before downloading", isOn: $settings.confirmBeforeDownloading)
                     Toggle("Also save videos to Photos", isOn: $settings.saveToPhotos)
+
+                    Toggle("Let yt-dlp fetch the file", isOn: $settings.useYTDLPTransfer)
+                    Text(settings.useYTDLPTransfer
+                         ? "yt-dlp downloads in the same session it used to find the video, which is what YouTube expects. Keep the app open — the screen stays awake while a download runs, and it stops if you leave."
+                         : "Downloads run in the background and survive the app closing, but YouTube may refuse them with a 403.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
 
                 Section {
