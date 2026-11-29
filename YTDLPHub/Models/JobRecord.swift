@@ -56,6 +56,9 @@ struct JobRecord: Codable, Identifiable, Equatable {
     var metadata: VideoMetadata?
     var plan: DownloadPlan?
     var errorMessage: String?
+    /// Which resolver produced this job's URLs. Recorded so a failed
+    /// transfer can say where its link came from.
+    var resolvedBy: String?
     var libraryItemID: UUID?
 
     /// Bytes written so far, keyed by `DownloadSlot.rawValue`.

@@ -41,15 +41,43 @@ struct InnerTubeClient: Sendable {
     }
 
     // MARK: - Known clients, in the order we try them
+    //
+    // Chosen by one criterion: whether googlevideo will serve the media URL
+    // without a proof-of-origin token. YouTube now demands a `pot` parameter,
+    // minted by running their obfuscated BotGuard JavaScript, for most client
+    // identities -- and refuses the download with HTTP 403 without one.
+    //
+    // yt-dlp tracks this per client in GVS_PO_TOKEN_POLICY. As of yt-dlp
+    // 2026.11.23, every client this app used before -- IOS, ANDROID_VR,
+    // TVHTML5_SIMPLY_EMBEDDED_PLAYER and WEB -- is marked `required` for
+    // HTTPS, which is exactly the 403 that was observed on device. The four
+    // below are the ones still marked as needing no token. When extraction
+    // starts failing again, that table in yt-dlp's `_extractor/youtube/_base.py`
+    // is the thing to re-read, not the version strings alone.
 
-    /// The iPhone app. Historically the most reliable source of unscrambled,
-    /// full-quality URLs.
-    static let ios = InnerTubeClient(
-        label: "iOS",
-        clientName: "IOS",
-        clientVersion: "20.10.4",
-        clientID: 5,
-        userAgent: "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X; en_US)",
+    /// Apple Vision Pro. yt-dlp's own default when no JavaScript runtime is
+    /// available, because it needs neither a token nor signature deciphering.
+    static let visionOS = InnerTubeClient(
+        label: "visionOS",
+        clientName: "VISIONOS",
+        clientVersion: "1.02",
+        clientID: 101,
+        userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
+        deviceMake: "Apple",
+        deviceModel: "RealityDevice17,1",
+        osName: "visionOS",
+        osVersion: "26.5.23O471",
+        mayReturnCipheredURLs: false
+    )
+
+    /// The YouTube Create/Producer iPhone app. Also needs no token and no
+    /// player JavaScript.
+    static let iosProducer = InnerTubeClient(
+        label: "iOS Producer",
+        clientName: "IOS_PRODUCER",
+        clientVersion: "0.147.945",
+        clientID: 92,
+        userAgent: "com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
         deviceMake: "Apple",
         deviceModel: "iPhone16,2",
         osName: "iPhone",
@@ -57,29 +85,29 @@ struct InnerTubeClient: Sendable {
         mayReturnCipheredURLs: false
     )
 
-    /// The Quest app. Useful because it is rarely gated behind proof-of-origin
-    /// checks.
-    static let androidVR = InnerTubeClient(
-        label: "Android VR",
-        clientName: "ANDROID_VR",
-        clientVersion: "1.62.27",
-        clientID: 28,
-        userAgent: "com.google.android.apps.youtube.vr.oculus/1.62.27 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
-        deviceMake: "Oculus",
-        deviceModel: "Quest 3",
-        osName: "Android",
-        osVersion: "12L",
-        mayReturnCipheredURLs: false
+    /// A Samsung smart TV. No token, but its URLs are ciphered, so it only
+    /// works when the JavaScriptCore signature path succeeds.
+    static let tvSamsung = InnerTubeClient(
+        label: "Samsung TV",
+        clientName: "TVHTML5",
+        clientVersion: "5.20260707",
+        clientID: 7,
+        userAgent: "Mozilla/5.0 (SMART-TV; Linux; Tizen 2.4.0) AppleWebKit/538.1 (KHTML, like Gecko) Version/2.4.0 TV Safari/538.1",
+        deviceMake: "Samsung",
+        deviceModel: "UKS9800",
+        osName: "Tizen",
+        osVersion: "2.4.0",
+        mayReturnCipheredURLs: true
     )
 
-    /// A TV client. Returns ciphered URLs, so it only works when signature
-    /// deciphering succeeds.
-    static let tvEmbedded = InnerTubeClient(
-        label: "TV embedded",
-        clientName: "TVHTML5_SIMPLY_EMBEDDED_PLAYER",
-        clientVersion: "2.0",
-        clientID: 85,
-        userAgent: "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version",
+    /// The generic living-room client. Same shape as the Samsung one and kept
+    /// as a second chance at it.
+    static let tv = InnerTubeClient(
+        label: "TV",
+        clientName: "TVHTML5",
+        clientVersion: "7.20260707.07.00",
+        clientID: 7,
+        userAgent: "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/25.lts.30.1034943-gold (unlike Gecko), Unknown_TV_Unknown_0/Unknown (Unknown, Unknown)",
         deviceMake: nil,
         deviceModel: nil,
         osName: nil,
@@ -87,19 +115,7 @@ struct InnerTubeClient: Sendable {
         mayReturnCipheredURLs: true
     )
 
-    /// Desktop web. Last resort, always ciphered.
-    static let web = InnerTubeClient(
-        label: "Web",
-        clientName: "WEB",
-        clientVersion: "2.20250312.04.00",
-        clientID: 1,
-        userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36",
-        deviceMake: nil,
-        deviceModel: nil,
-        osName: nil,
-        osVersion: nil,
-        mayReturnCipheredURLs: true
-    )
-
-    static let orderedDefaults: [InnerTubeClient] = [.ios, .androidVR, .tvEmbedded, .web]
+    /// Token-free clients first, and among those the ones that also avoid
+    /// signature deciphering.
+    static let orderedDefaults: [InnerTubeClient] = [.visionOS, .iosProducer, .tvSamsung, .tv]
 }

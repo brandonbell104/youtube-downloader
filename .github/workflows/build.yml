@@ -57,7 +57,9 @@ jobs:
       # Needs no Xcode and no network, so it runs before the 10x-billed build:
       # a broken wire format should not wait on a compile to be reported.
       - name: Check the resolver wire format
-        run: python3 Scripts/check-wire-format.py
+        # --require-ytdlp: the client policy check is compared against the
+        # yt-dlp just vendored above, so a skip here would be a silent pass.
+        run: python3 Scripts/check-wire-format.py --require-ytdlp
 
       - name: Build for the simulator
         id: compile
