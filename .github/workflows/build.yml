@@ -155,6 +155,16 @@ jobs:
             missing=1
           fi
 
+          # Without this key the build uploads and processes fine, then sits in
+          # App Store Connect behind a Missing Compliance flag and is never
+          # released to testers until someone answers the question by hand.
+          if [ "$(plutil -extract ITSAppUsesNonExemptEncryption raw "$app/Info.plist" 2>/dev/null)" = "false" ]; then
+            echo "  ok       export compliance answered in Info.plist"
+          else
+            echo "::error::Info.plist does not set ITSAppUsesNonExemptEncryption to false; TestFlight will withhold the build pending compliance"
+            missing=1
+          fi
+
           echo
           echo "App bundle size: $(du -sh "$app" | cut -f1)"
           exit $missing
