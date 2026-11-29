@@ -52,6 +52,12 @@ FORMAT_KEYS = (
     "format_note",
     "asr",
     "protocol",
+    # yt-dlp computes these per format in process_video_result (YoutubeDL.py,
+    # fmt['http_headers'] = self._calc_headers(...)) and they carry the
+    # User-Agent of whichever client it impersonated to get the URL. Dropping
+    # them means the app fetches an iPhone-client URL with a desktop browser's
+    # User-Agent, which googlevideo answers with HTTP 403.
+    "http_headers",
 )
 
 

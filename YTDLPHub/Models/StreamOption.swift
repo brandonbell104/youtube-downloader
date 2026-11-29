@@ -26,6 +26,15 @@ struct StreamOption: Codable, Identifiable, Hashable {
     var contentLength: Int64?
     var qualityLabel: String?
     var audioSampleRate: Int?
+    /// Headers the media host expects on the download request.
+    ///
+    /// YouTube ties a media URL to the client that asked for it, so a URL
+    /// obtained as the iPhone app is refused with HTTP 403 when fetched with a
+    /// desktop browser's User-Agent. yt-dlp sets these per format for exactly
+    /// this reason; the built-in extractor fills them from the client identity
+    /// it impersonated. Optional so that jobs persisted before this existed
+    /// still decode.
+    var headers: [String: String]?
 
     var hasVideo: Bool { kind != .audioOnly }
     var hasAudio: Bool { kind != .videoOnly }

@@ -160,6 +160,17 @@ and `YTDLPInfo.classify` turns yt-dlp's prose back into a typed error.
 **Every call into CPython is serialised and takes the GIL.** One extraction
 runs at a time, on its own thread, which is all the app needs.
 
+**A media URL is tied to the client that asked for it.** YouTube issues the
+URL against the client identity used for extraction, so fetching an
+iPhone-client URL with a desktop browser's `User-Agent` is answered with HTTP
+403. Every `StreamOption` therefore carries the headers its URL needs:
+yt-dlp computes them per format and the app passes `http_headers` straight
+through, while `InnerTubeResolver` fills them from the client it impersonated.
+`BackgroundDownloader` applies them and keeps its own agent only as a fallback.
+Dropping them anywhere along that chain produces a build that resolves
+perfectly and fails only when the transfer starts, so
+`Scripts/check-wire-format.py` checks the whole chain in CI.
+
 **The standard library's binary modules are frameworks, not `.so` files.** App
 Store validation rejects loose Mach-O files anywhere in a bundle — every binary
 must be some bundle's `CFBundleExecutable`. So `install-python-runtime.sh`

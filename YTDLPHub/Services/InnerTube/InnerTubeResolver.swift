@@ -152,7 +152,7 @@ struct InnerTubeResolver: StreamResolver {
 
         for format in response.streamingData?.allFormats ?? [] {
             guard let resolved = await streamURL(for: format) else { continue }
-            guard let option = makeOption(format: format, url: resolved) else { continue }
+            guard let option = makeOption(format: format, url: resolved, client: client) else { continue }
             options.append(option)
         }
 
@@ -169,7 +169,11 @@ struct InnerTubeResolver: StreamResolver {
         return await PlayerScript.shared.resolveCipher(payload)
     }
 
-    private func makeOption(format: InnerTubeResponse.Format, url: URL) -> StreamOption? {
+    private func makeOption(
+        format: InnerTubeResponse.Format,
+        url: URL,
+        client: InnerTubeClient
+    ) -> StreamOption? {
         let (mime, codecs) = format.parsedMime
         guard !mime.isEmpty else { return nil }
 
@@ -206,7 +210,24 @@ struct InnerTubeResolver: StreamResolver {
             bitrate: format.bitrate ?? format.averageBitrate,
             contentLength: format.size,
             qualityLabel: format.qualityLabel,
-            audioSampleRate: format.sampleRate
+            audioSampleRate: format.sampleRate,
+            headers: Self.mediaHeaders(for: client)
         )
+    }
+
+    /// Headers the media host will expect, given the client we impersonated.
+    ///
+    /// googlevideo ties a URL to the client that requested it. Fetching an
+    /// iPhone-app URL with a desktop browser's User-Agent is answered with
+    /// HTTP 403, so the identity used for extraction has to be carried through
+    /// to the download. The browser-shaped clients also expect to be coming
+    /// from youtube.com.
+    private static func mediaHeaders(for client: InnerTubeClient) -> [String: String] {
+        var headers = ["User-Agent": client.userAgent]
+        if client.mayReturnCipheredURLs {
+            headers["Origin"] = "https://www.youtube.com"
+            headers["Referer"] = "https://www.youtube.com/"
+        }
+        return headers
     }
 }
