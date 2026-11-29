@@ -41,6 +41,20 @@ final class AppSettings: ObservableObject {
         didSet { defaults.set(remoteServerToken, forKey: Key.remoteServerToken) }
     }
 
+    /// Let yt-dlp fetch the bytes itself, rather than handing the URL to a
+    /// background URLSession.
+    ///
+    /// On by default because it is the path that works: googlevideo ties a
+    /// media URL to the session that extracted it, and a separate request for
+    /// the same URL can be refused however carefully its headers are copied.
+    /// The cost is real -- such a transfer dies if iOS suspends the app, so
+    /// the screen is held awake while one runs and the download will not
+    /// continue in the background. Turn it off to get background downloads
+    /// back.
+    @Published var useYTDLPTransfer: Bool {
+        didSet { defaults.set(useYTDLPTransfer, forKey: Key.useYTDLPTransfer) }
+    }
+
     @Published var saveToPhotos: Bool {
         didSet { defaults.set(saveToPhotos, forKey: Key.saveToPhotos) }
     }
@@ -55,6 +69,7 @@ final class AppSettings: ObservableObject {
         self.preferRemoteResolver = defaults.bool(forKey: Key.preferRemoteResolver)
         self.remoteServerAddress = defaults.string(forKey: Key.remoteServerAddress) ?? ""
         self.remoteServerToken = defaults.string(forKey: Key.remoteServerToken) ?? ""
+        self.useYTDLPTransfer = defaults.object(forKey: Key.useYTDLPTransfer) as? Bool ?? true
         self.saveToPhotos = defaults.bool(forKey: Key.saveToPhotos)
     }
 
@@ -102,6 +117,7 @@ final class AppSettings: ObservableObject {
         static let preferRemoteResolver = "preferRemoteResolver"
         static let remoteServerAddress = "remoteServerAddress"
         static let remoteServerToken = "remoteServerToken"
+        static let useYTDLPTransfer = "useYTDLPTransfer"
         static let saveToPhotos = "saveToPhotos"
     }
 }

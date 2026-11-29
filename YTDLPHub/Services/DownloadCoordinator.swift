@@ -138,6 +138,9 @@ final class DownloadCoordinator: ObservableObject {
     }
 
     private func begin(_ job: DownloadJob, plan: DownloadPlan) {
+        // Read per job rather than once at init, so changing the setting
+        // applies to the next download instead of needing a relaunch.
+        downloader.usesEmbeddedTransfer = settings.useYTDLPTransfer
         job.record.plan = plan
         job.record.state = .downloading
         job.record.bytesReceived = [:]

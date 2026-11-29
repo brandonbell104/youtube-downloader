@@ -42,8 +42,17 @@ struct YTDLPInfo: Decodable {
             throw ResolveError.liveStream
         }
 
-        let streams = formats?.compactMap { $0.streamOption } ?? []
+        var streams = formats?.compactMap { $0.streamOption } ?? []
         guard !streams.isEmpty else { throw ResolveError.noUsableStreams }
+
+        // Tag each stream with the page it came from, which is what lets the
+        // downloader hand the fetch back to yt-dlp rather than doing it with
+        // URLSession. Only set here, on the yt-dlp path, because it also
+        // asserts that `id` is a yt-dlp format id.
+        let origin = webpageURL ?? requestedURL.absoluteString
+        for index in streams.indices {
+            streams[index].sourceURL = origin
+        }
 
         let metadata = VideoMetadata(
             videoID: id ?? requestedURL.absoluteString,

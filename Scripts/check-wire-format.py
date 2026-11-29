@@ -164,6 +164,39 @@ check(fallback < applies,
       "the built-in User-Agent is only a fallback, set before the overrides")
 
 print()
+print("yt-dlp can fetch the bytes itself:")
+
+bridge = (ROOT / "Scripts/ytdlp_bridge.py").read_text()
+check("def download(" in bridge, "ytdlp_bridge exposes download()")
+check('"noprogress": True' in bridge,
+      "it draws no progress bar", "there is no console inside an app")
+check('"postprocessors": []' in bridge,
+      "it runs no post-processing", "merging stays in AVFoundation; ffmpeg cannot be spawned")
+
+option = (ROOT / "YTDLPHub/Models/StreamOption.swift").read_text()
+check("var sourceURL: String?" in option, "StreamOption carries its origin page")
+
+info = (ROOT / "YTDLPHub/Services/YTDLPInfo.swift").read_text()
+check("streams[index].sourceURL = origin" in info,
+      "yt-dlp-resolved streams are tagged with it")
+
+innertube = (ROOT / "YTDLPHub/Services/InnerTube/InnerTubeResolver.swift").read_text()
+stream_literal = re.search(r"return StreamOption\((.*?)\n        \)", innertube, re.S)
+check(stream_literal is not None, "InnerTubeResolver builds a StreamOption")
+check(stream_literal is not None and "sourceURL" not in stream_literal.group(1),
+      "the built-in extractor leaves it unset",
+      "its ids are itags, not yt-dlp format ids, so it must not route to yt-dlp")
+
+downloader = (ROOT / "YTDLPHub/Services/BackgroundDownloader.swift").read_text()
+check("let source = stream.sourceURL" in downloader,
+      "the downloader routes to yt-dlp only for tagged streams")
+# An idle timer left on unconditionally would stop the phone ever sleeping.
+check("isIdleTimerDisabled = !embeddedTransfers.isEmpty" in downloader,
+      "the screen is held awake only while a transfer runs")
+check("requestCancelOfDownload(to:" in downloader,
+      "cancelling a job cancels its yt-dlp transfer")
+
+print()
 print("Built-in extractor impersonates clients googlevideo serves without a token:")
 check_clients()
 

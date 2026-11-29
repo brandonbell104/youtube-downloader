@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 @MainActor
 protocol BackgroundDownloaderDelegate: AnyObject {
@@ -10,6 +11,7 @@ protocol BackgroundDownloaderDelegate: AnyObject {
 enum DownloadFailure: LocalizedError {
     case httpStatus(Int)
     case couldNotStore(String)
+    case ytdlpTransfer(String)
 
     var errorDescription: String? {
         switch self {
@@ -20,6 +22,8 @@ enum DownloadFailure: LocalizedError {
             return "The server refused the download (HTTP \(code))."
         case .couldNotStore(let message):
             return "Couldn't save the downloaded file: \(message)"
+        case .ytdlpTransfer(let message):
+            return "yt-dlp couldn't fetch the file: \(message)"
         }
     }
 }
@@ -56,7 +60,25 @@ final class BackgroundDownloader: NSObject {
         _ = session
     }
 
+    /// Let yt-dlp fetch the bytes itself instead of URLSession.
+    ///
+    /// URLSession transfers survive the app being suspended or killed; these
+    /// do not, and need the screen kept awake. The reason to accept that is
+    /// that googlevideo can refuse a URL fetched by anyone but the session
+    /// that extracted it, which no amount of header copying fully fixes.
+    var usesEmbeddedTransfer = false
+
+    /// Destinations of in-flight yt-dlp transfers, so they can be cancelled
+    /// and counted. URLSession keeps its own equivalent.
+    private var embeddedTransfers: [UUID: [DownloadSlot: URL]] = [:]
+    private var progressTimers: [UUID: [DownloadSlot: Timer]] = [:]
+
     func start(jobID: UUID, slot: DownloadSlot, stream: StreamOption) {
+        if usesEmbeddedTransfer, EmbeddedYTDLPResolver.isAvailable, let source = stream.sourceURL {
+            startEmbedded(jobID: jobID, slot: slot, stream: stream, sourceURL: source)
+            return
+        }
+
         var request = URLRequest(url: stream.url)
         request.setValue(Self.fallbackUserAgent, forHTTPHeaderField: "User-Agent")
         request.setValue("*/*", forHTTPHeaderField: "Accept")
@@ -82,6 +104,13 @@ final class BackgroundDownloader: NSObject {
     }
 
     func cancel(jobID: UUID) {
+        for (slot, destination) in embeddedTransfers[jobID] ?? [:] {
+            YTDLPBridge.shared.requestCancelOfDownload(to: destination.path)
+            stopProgressPolling(jobID: jobID, slot: slot)
+        }
+        embeddedTransfers[jobID] = nil
+        updateIdleTimer()
+
         session.getAllTasks { tasks in
             for task in tasks {
                 guard let ticket = Ticket(task.taskDescription), ticket.jobID == jobID else { continue }
@@ -97,7 +126,10 @@ final class BackgroundDownloader: NSObject {
     /// Job IDs that still have work in flight, used to re-attach after launch.
     func activeJobIDs() async -> Set<UUID> {
         let tasks = await session.allTasks
+        // yt-dlp transfers never outlive the process, so any that were running
+        // are already gone -- but they are counted while this launch lasts.
         return Set(tasks.compactMap { Ticket($0.taskDescription)?.jobID })
+            .union(embeddedTransfers.keys)
     }
 
     /// Used only when a stream carries no User-Agent of its own. The media
@@ -116,6 +148,109 @@ final class BackgroundDownloader: NSObject {
 
     private static func isSafeToSet(_ field: String) -> Bool {
         !reservedHeaders.contains(field.lowercased())
+    }
+
+    // MARK: - yt-dlp transfers
+
+    private func startEmbedded(jobID: UUID, slot: DownloadSlot, stream: StreamOption, sourceURL: String) {
+        let destination = Ticket(jobID: jobID, slot: slot, container: stream.container).destination
+        try? FileManager.default.createDirectory(
+            at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+
+        embeddedTransfers[jobID, default: [:]][slot] = destination
+        updateIdleTimer()
+        startProgressPolling(jobID: jobID, slot: slot, destination: destination, expected: stream.contentLength)
+
+        let formatID = stream.id
+        Thread.detachNewThread { [weak self] in
+            var json: String?
+            var thrown: Error?
+            do {
+                json = try YTDLPBridge.shared.downloadJSON(
+                    forURL: sourceURL, formatID: formatID, destination: destination.path)
+            } catch {
+                thrown = error
+            }
+
+            Task { @MainActor in
+                guard let self else { return }
+                self.finishEmbedded(
+                    jobID: jobID, slot: slot, destination: destination, json: json, thrown: thrown)
+            }
+        }
+    }
+
+    private func finishEmbedded(
+        jobID: UUID, slot: DownloadSlot, destination: URL, json: String?, thrown: Error?
+    ) {
+        stopProgressPolling(jobID: jobID, slot: slot)
+        embeddedTransfers[jobID]?[slot] = nil
+        if embeddedTransfers[jobID]?.isEmpty == true { embeddedTransfers[jobID] = nil }
+        updateIdleTimer()
+
+        if let thrown {
+            delegate?.downloader(self, failed: jobID, slot: slot, error: thrown)
+            return
+        }
+
+        // yt-dlp reports its own failures as JSON rather than by raising, so
+        // that a message survives the C boundary.
+        let parsed = json
+            .flatMap { $0.data(using: .utf8) }
+            .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+
+        if let message = parsed?["error"] as? String {
+            // A cancel is the user's doing; the coordinator already knows.
+            if parsed?["cancelled"] as? Bool == true { return }
+            delegate?.downloader(
+                self, failed: jobID, slot: slot,
+                error: DownloadFailure.ytdlpTransfer(message))
+            return
+        }
+
+        guard FileManager.default.fileExists(atPath: destination.path) else {
+            delegate?.downloader(
+                self, failed: jobID, slot: slot,
+                error: DownloadFailure.couldNotStore("yt-dlp wrote no file."))
+            return
+        }
+        delegate?.downloader(self, finished: jobID, slot: slot, at: destination)
+    }
+
+    /// yt-dlp's progress hook can't call out while it holds the interpreter,
+    /// so progress is read off the partial file instead.
+    private func startProgressPolling(
+        jobID: UUID, slot: DownloadSlot, destination: URL, expected: Int64?
+    ) {
+        let partial = destination.appendingPathExtension("part")
+        let timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                let size = Self.sizeOf(partial) ?? Self.sizeOf(destination) ?? 0
+                guard size > 0 else { return }
+                self.delegate?.downloader(
+                    self, progressFor: jobID, slot: slot,
+                    received: size, expected: expected ?? NSURLSessionTransferSizeUnknown)
+            }
+        }
+        progressTimers[jobID, default: [:]][slot] = timer
+    }
+
+    private func stopProgressPolling(jobID: UUID, slot: DownloadSlot) {
+        progressTimers[jobID]?[slot]?.invalidate()
+        progressTimers[jobID]?[slot] = nil
+        if progressTimers[jobID]?.isEmpty == true { progressTimers[jobID] = nil }
+    }
+
+    private static func sizeOf(_ url: URL) -> Int64? {
+        let values = try? url.resourceValues(forKeys: [.fileSizeKey])
+        return (values?.fileSize).map(Int64.init)
+    }
+
+    /// A yt-dlp transfer dies if iOS suspends the app, so the screen is held
+    /// awake for exactly as long as one is running -- and no longer.
+    private func updateIdleTimer() {
+        UIApplication.shared.isIdleTimerDisabled = !embeddedTransfers.isEmpty
     }
 
     /// The bit of state that rides along with a task.
