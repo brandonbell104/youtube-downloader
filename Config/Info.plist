@@ -38,6 +38,18 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<!-- Answers Apple's export compliance question at build time instead of
+	     leaving it to be clicked through on every upload. An unanswered build
+	     reaches App Store Connect, processes, and is then withheld from testers
+	     behind a Missing Compliance flag.
+
+	     False means the app uses no NON-exempt encryption. The only encryption
+	     here is standard TLS: URLSession for the transfers, and OpenSSL through
+	     Python's _ssl for the bundled yt-dlp. Both are published standard
+	     protocols in service of a feature that is not itself security, which is
+	     the exemption. Nothing proprietary and nothing of our own. -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<!-- Downloads land in Documents, and these two make them visible in the
 	     Files app so they can be moved out of the app. -->
 	<key>UIFileSharingEnabled</key>
