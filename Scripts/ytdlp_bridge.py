@@ -17,6 +17,11 @@ remote resolvers decode through the same Swift type.
 
 from __future__ import annotations
 
+# First, and before anything that might pull in a binary module: the standard
+# library's extension modules live in frameworks here, not on sys.path, and
+# this installs the import hook that finds them. See ytdlphub_bootstrap.py.
+import ytdlphub_bootstrap  # noqa: F401
+
 import json
 import os
 

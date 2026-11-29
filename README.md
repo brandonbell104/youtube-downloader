@@ -135,7 +135,9 @@ YTDLPHub/
 Vendor/                         Vendored runtime (gitignored, script-created)
 Scripts/
   fetch-python.sh               Vendors CPython + yt-dlp into the app
+  install-python-runtime.sh     Packages the runtime into the bundle at build time
   ytdlp_bridge.py               Python side of the in-process bridge
+  ytdlphub_bootstrap.py         Import hook for the framework-packaged modules
 Server/
   ytdlp_hub_server.py           Companion extraction server
 ```
@@ -157,6 +159,15 @@ and `YTDLPInfo.classify` turns yt-dlp's prose back into a typed error.
 
 **Every call into CPython is serialised and takes the GIL.** One extraction
 runs at a time, on its own thread, which is all the app needs.
+
+**The standard library's binary modules are frameworks, not `.so` files.** App
+Store validation rejects loose Mach-O files anywhere in a bundle — every binary
+must be some bundle's `CFBundleExecutable`. So `install-python-runtime.sh`
+repackages each of the ~68 modules in `lib-dynload` as
+`Frameworks/<module>.framework` at build time, and `ytdlphub_bootstrap.py`
+installs an import hook that finds them there, since Python's own finder looks
+for `<module>.cpython-313-iphoneos.so` on `sys.path`. CI asserts no loose `.so`
+survives in the bundle, because that failure only surfaces at upload.
 
 ## Limitations
 

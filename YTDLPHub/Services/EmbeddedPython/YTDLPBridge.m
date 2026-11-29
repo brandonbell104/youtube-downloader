@@ -171,7 +171,6 @@ static NSString *const kPackagesFolder = @"python-packages";
 
     NSString *stdlib = [self stdlibPath];
     NSString *packages = [self packagesPath];
-    NSString *dynload = [stdlib stringByAppendingPathComponent:@"lib-dynload"];
 
     PyConfig config;
     // Isolated: ignore PYTHONPATH, the user site directory, and argv parsing.
@@ -186,7 +185,9 @@ static NSString *const kPackagesFolder = @"python-packages";
         return [self failStartup:&config status:status error:error];
     }
 
-    NSArray<NSString *> *searchPaths = @[stdlib, dynload, packages];
+    // No lib-dynload: its modules are frameworks now, reached through the
+    // import hook in ytdlphub_bootstrap rather than through sys.path.
+    NSArray<NSString *> *searchPaths = @[stdlib, packages];
     for (NSString *path in searchPaths) {
         wchar_t *wide = Py_DecodeLocale([path UTF8String], NULL);
         if (wide == NULL) {
