@@ -125,6 +125,7 @@ final class DownloadCoordinator: ObservableObject {
                 }
                 guard let self else { return }
                 job.record.metadata = media.metadata
+                job.record.resolvedBy = media.resolvedBy
                 self.begin(job, plan: plan)
             } catch is CancellationError {
                 return
@@ -154,7 +155,14 @@ final class DownloadCoordinator: ObservableObject {
     private func fail(_ job: DownloadJob, message: String) {
         guard job.state.isActive else { return }
         job.record.state = .failed
-        job.record.errorMessage = message
+        // Name the source of the URLs. A refused download means something
+        // different depending on which resolver produced the link, and
+        // without this the app gives no way to tell them apart.
+        if let resolvedBy = job.record.resolvedBy, !message.contains(resolvedBy) {
+            job.record.errorMessage = "\(message) [via \(resolvedBy)]"
+        } else {
+            job.record.errorMessage = message
+        }
         downloader.cancel(jobID: job.id)
         saveJobs()
     }

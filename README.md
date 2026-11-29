@@ -160,6 +160,18 @@ and `YTDLPInfo.classify` turns yt-dlp's prose back into a typed error.
 **Every call into CPython is serialised and takes the GIL.** One extraction
 runs at a time, on its own thread, which is all the app needs.
 
+**The self-update stub must satisfy every name yt-dlp imports from it.**
+`fetch-python.sh` replaces `yt_dlp/update.py`, because self-update is the one
+part of yt-dlp that genuinely breaks iOS's rules. But `YoutubeDL.py` imports
+six names from that module at import time and reaches a seventh,
+`_get_variant_and_executable_path`, while *constructing* a `YoutubeDL` during
+plugin discovery. Miss any one and the app still builds, still ships, and
+silently falls through to the built-in extractor — which is precisely what
+happened for several builds. So the stub is not trusted: `fetch-python.sh`
+imports and instantiates `YoutubeDL` against the tree it just vendored, and
+CI repeats that check so a cache hit cannot skip it. Note that importing is
+not sufficient — construction reaches strictly more code.
+
 **A media URL is tied to the client that asked for it.** YouTube issues the
 URL against the client identity used for extraction, so fetching an
 iPhone-client URL with a desktop browser's `User-Agent` is answered with HTTP
@@ -191,10 +203,18 @@ survives in the bundle, because that failure only surfaces at upload.
 - **VP9/AV1 and Opus** renditions are listed but not selected for merging —
   AVFoundation only remuxes MPEG-4 tracks, so the app sticks to H.264 + AAC.
   In practice this costs a little file size, not resolution.
-- **The built-in extractor will break, periodically.** YouTube reshapes its
-  player regularly. `InnerTubeClient.swift` holds the client version strings
-  that go stale first; yt-dlp's `_extractor/youtube/_base.py` is where to read
-  the current values. This is why it sits last in the chain rather than first.
+- **The built-in extractor will break, periodically.** The binding constraint
+  is no longer version strings but **proof-of-origin tokens**: YouTube requires
+  a `pot` parameter, minted by running their obfuscated BotGuard JavaScript,
+  before googlevideo will serve most clients' URLs, and answers HTTP 403
+  without one. Which client identities are still exempt changes every few
+  weeks. yt-dlp tracks this in `GVS_PO_TOKEN_POLICY` in
+  `_extractor/youtube/_base.py`, and `InnerTubeClient.swift` impersonates only
+  clients that table marks as exempt — `Scripts/check-wire-format.py` asserts
+  that against the vendored yt-dlp so a client going token-gated fails CI
+  rather than a download on someone's phone. If every client becomes gated,
+  minting a token on-device would mean running BotGuard in JavaScriptCore,
+  which the app already hosts for signature deciphering.
 - **`fetch-python.sh` is version-sensitive.** The Python-Apple-support release
   layout has changed between Python versions. The script searches for the
   pieces rather than assuming paths, but if a future release moves them again,

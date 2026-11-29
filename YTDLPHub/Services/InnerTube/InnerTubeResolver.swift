@@ -41,7 +41,11 @@ struct InnerTubeResolver: StreamResolver {
 
                 return ResolvedMedia(
                     metadata: metadata(from: response, videoID: videoID, url: url),
-                    streams: streams
+                    streams: streams,
+                    // The client matters more than the resolver: whether
+                    // googlevideo wants a proof-of-origin token is decided
+                    // per client identity.
+                    resolvedBy: "\(name), \(client.label) client"
                 )
             } catch let error as ResolveError {
                 switch error {

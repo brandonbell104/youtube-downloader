@@ -209,10 +209,64 @@ def is_non_updateable(*args, **kwargs):
 
 def detect_variant(*args, **kwargs):
     return "embedded"
+
+
+# YoutubeDL.py imports these four by name at module scope, so omitting any one
+# of them makes `from yt_dlp import YoutubeDL` raise ImportError and takes the
+# whole embedded resolver down silently. They are verified below rather than
+# trusted; see the import check after this stub is written.
+def _get_system_deprecation(*args, **kwargs):
+    return None
+
+
+def _get_outdated_warning(*args, **kwargs):
+    return None
+
+
+def _make_label(origin, tag, version=None):
+    return f"{origin}@{tag}" if version is None else f"{origin}@{tag} ({version})"
+
+
+def current_git_head(*args, **kwargs):
+    return None
+
+
+# Reached at runtime while YoutubeDL() is being constructed, through
+# utils.get_executable_path() during plugin discovery -- so a missing name
+# here fails later than an import error, when the first resolve is attempted.
+# Callers index this as (variant, executable_path).
+def _get_variant_and_executable_path(*args, **kwargs):
+    import sys
+    return "embedded", (sys.executable or __file__)
 STUB
 else
     warn "yt_dlp/update.py not found; skipping the self-update stub."
 fi
+
+# The stub above has to satisfy every name yt-dlp imports from update.py, and
+# that list grows between releases. Get it wrong and the app still builds,
+# still ships, and reports "could not be loaded" only once it is on a phone --
+# where it silently falls through to the built-in extractor. So actually
+# import the thing, here, against the tree just vendored.
+say "Verifying the vendored yt-dlp imports"
+if ! IMPORT_ERROR="$(cd "${PACKAGES_DEST}" && python3 -c '
+import sys
+sys.path.insert(0, ".")
+from yt_dlp import YoutubeDL
+with YoutubeDL({"quiet": True, "no_warnings": True, "skip_download": True}) as ydl:
+    pass
+from yt_dlp.version import __version__
+print(__version__)
+' 2>&1)"; then
+    die "The vendored yt-dlp cannot be imported, so the app would fall back silently:
+
+${IMPORT_ERROR}
+
+If this names a missing attribute of yt_dlp.update, the self-update stub above
+needs that name adding -- compare it against the real module's imports in
+YoutubeDL.py."
+fi
+say "  yt-dlp ${IMPORT_ERROR} imports and instantiates cleanly"
 
 say "Adding the bridge and bootstrap modules"
 cp "${ROOT}/Scripts/ytdlp_bridge.py" "${PACKAGES_DEST}/ytdlp_bridge.py"

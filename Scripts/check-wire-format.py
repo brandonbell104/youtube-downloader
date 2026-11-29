@@ -48,6 +48,86 @@ def format_keys(path: Path) -> list[str]:
     return []
 
 
+def check_clients() -> None:
+    """Compare InnerTubeClient.swift against yt-dlp's own PO token policy.
+
+    YouTube demands a proof-of-origin token for most client identities and
+    answers HTTP 403 without one. Which clients are exempt changes every few
+    weeks, and yt-dlp tracks it in GVS_PO_TOKEN_POLICY -- so that table, from
+    the yt-dlp actually vendored into this build, is the authority here rather
+    than anything hardcoded in this script. A client going token-gated is then
+    a CI failure instead of a download that fails only on a device.
+    """
+    sys.path.insert(0, str(ROOT / "Vendor/python-packages"))
+    try:
+        from yt_dlp.extractor.youtube._base import INNERTUBE_CLIENTS
+    except Exception as exc:  # noqa: BLE001
+        message = f"yt-dlp is not importable, so client policy was not checked ({exc})"
+        if "--require-ytdlp" in sys.argv:
+            check(False, "yt-dlp available for the client policy check", message)
+        else:
+            print(f"  skipped  {message}")
+            print("           (run after Scripts/fetch-python.sh, or pass --require-ytdlp)")
+        return
+
+    # Importing the extractor table is not enough on its own: YoutubeDL pulls
+    # in more of yt_dlp.update at construction time than at import time, and
+    # fetch-python.sh replaces that module with a stub. Check what the app
+    # actually does. This runs even when the Vendor cache hits and the fetch
+    # script is skipped.
+    try:
+        from yt_dlp import YoutubeDL
+        with YoutubeDL({"quiet": True, "no_warnings": True, "skip_download": True}):
+            pass
+        check(True, "vendored yt-dlp constructs a YoutubeDL")
+    except Exception as exc:  # noqa: BLE001
+        check(False, "vendored yt-dlp constructs a YoutubeDL",
+              f"{exc} -- the self-update stub in fetch-python.sh is probably missing a name")
+
+    def https_policy(client: dict):
+        for protocol, policy in (client.get("GVS_PO_TOKEN_POLICY") or {}).items():
+            if getattr(protocol, "name", "") == "HTTPS":
+                return policy
+        return None
+
+    swift = (ROOT / "YTDLPHub/Services/InnerTube/InnerTubeClient.swift").read_text()
+    # deviceMake too: tv_samsung and tv_downgraded share a clientName and
+    # clientVersion and differ only by device, so without it the report names
+    # whichever happens to come first.
+    declared = re.findall(
+        r'clientName:\s*"([^"]+)",\s*'
+        r'clientVersion:\s*"([^"]+)",.*?'
+        r'deviceMake:\s*(?:"([^"]+)"|nil)', swift, re.S)
+    check(bool(declared), "InnerTubeClient.swift declares clients")
+
+    for name, version, make in declared:
+        def context(c: dict) -> dict:
+            return c.get("INNERTUBE_CONTEXT", {}).get("client", {}) or {}
+
+        candidates = [
+            key for key, c in INNERTUBE_CLIENTS.items()
+            if context(c).get("clientName") == name
+            and context(c).get("clientVersion") == version]
+        match = next(
+            (k for k in candidates if context(INNERTUBE_CLIENTS[k]).get("deviceMake") == (make or None)),
+            candidates[0] if candidates else None)
+        # An unknown pair means the version string has gone stale, which is
+        # the other way this extractor rots.
+        if match is None:
+            known = sorted({
+                str(context(c).get("clientVersion"))
+                for c in INNERTUBE_CLIENTS.values()
+                if context(c).get("clientName") == name})
+            check(False, f"{name} {version} matches a current yt-dlp client",
+                  f"yt-dlp has {name} at {known or 'no such client'}")
+            continue
+
+        policy = https_policy(INNERTUBE_CLIENTS[match])
+        required = getattr(policy, "required", False)
+        check(not required, f"{name} {version} ({match}) needs no PO token over HTTPS",
+              "yt-dlp marks this client as requiring one; googlevideo will answer 403")
+
+
 print("Producers (Python) project http_headers:")
 for relative in ("Scripts/ytdlp_bridge.py", "Server/ytdlp_hub_server.py"):
     keys = format_keys(ROOT / relative)
@@ -82,6 +162,10 @@ applies = downloader.index("for (field, value) in stream.headers")
 fallback = downloader.index('request.setValue(Self.fallbackUserAgent, forHTTPHeaderField: "User-Agent")')
 check(fallback < applies,
       "the built-in User-Agent is only a fallback, set before the overrides")
+
+print()
+print("Built-in extractor impersonates clients googlevideo serves without a token:")
+check_clients()
 
 print()
 if FAILURES:

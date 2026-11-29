@@ -128,9 +128,22 @@ def resolve(url: str) -> str:
 
 
 def version() -> str:
-    """Return the bundled yt-dlp version, as JSON."""
+    """Return the bundled yt-dlp version, as JSON.
+
+    Imports what `resolve` imports, not just the version string. yt_dlp.version
+    is a standalone module with no dependencies, so it loads happily even when
+    YoutubeDL itself cannot -- which is exactly the state the app shipped in
+    for several builds, with Settings showing a version number the whole time
+    while every extraction silently fell through to the built-in resolver.
+    """
     try:
+        from yt_dlp import YoutubeDL
         from yt_dlp.version import __version__
+        # Constructing it reaches code the bare import does not, including
+        # plugin discovery, which is where the self-update stub was first
+        # found wanting.
+        with YoutubeDL(_options()):
+            pass
     except Exception as exc:  # noqa: BLE001
-        return json.dumps({"error": str(exc)})
+        return json.dumps({"error": "yt-dlp is bundled but will not load: %s" % exc})
     return json.dumps({"version": __version__})

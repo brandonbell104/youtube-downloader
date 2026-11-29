@@ -4,6 +4,13 @@ import Foundation
 struct ResolvedMedia: Equatable {
     var metadata: VideoMetadata
     var streams: [StreamOption]
+    /// Which resolver produced this, and for the on-device extractor which
+    /// client identity it impersonated.
+    ///
+    /// The app falls through three resolvers silently, so without this a
+    /// failed download says nothing about where its URL came from -- and the
+    /// fix for a bad URL is completely different depending on the answer.
+    var resolvedBy: String = "unknown"
 }
 
 enum ResolveError: LocalizedError, Equatable {
@@ -66,10 +73,16 @@ struct ResolverChain: StreamResolver {
 
         for resolver in resolvers where resolver.canHandle(url) {
             do {
-                let media = try await resolver.resolve(url)
+                var media = try await resolver.resolve(url)
                 guard !media.streams.isEmpty else {
                     failures.append("\(resolver.name): no streams returned")
                     continue
+                }
+                if media.resolvedBy == "unknown" {
+                    media.resolvedBy = resolver.name
+                }
+                if !failures.isEmpty {
+                    media.resolvedBy += " (after \(failures.count) failed)"
                 }
                 return media
             } catch let error as ResolveError {
