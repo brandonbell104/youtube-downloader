@@ -160,6 +160,18 @@ and `YTDLPInfo.classify` turns yt-dlp's prose back into a typed error.
 **Every call into CPython is serialised and takes the GIL.** One extraction
 runs at a time, on its own thread, which is all the app needs.
 
+**The self-update stub must satisfy every name yt-dlp imports from it.**
+`fetch-python.sh` replaces `yt_dlp/update.py`, because self-update is the one
+part of yt-dlp that genuinely breaks iOS's rules. But `YoutubeDL.py` imports
+six names from that module at import time and reaches a seventh,
+`_get_variant_and_executable_path`, while *constructing* a `YoutubeDL` during
+plugin discovery. Miss any one and the app still builds, still ships, and
+silently falls through to the built-in extractor — which is precisely what
+happened for several builds. So the stub is not trusted: `fetch-python.sh`
+imports and instantiates `YoutubeDL` against the tree it just vendored, and
+CI repeats that check so a cache hit cannot skip it. Note that importing is
+not sufficient — construction reaches strictly more code.
+
 **A media URL is tied to the client that asked for it.** YouTube issues the
 URL against the client identity used for extraction, so fetching an
 iPhone-client URL with a desktop browser's `User-Agent` is answered with HTTP

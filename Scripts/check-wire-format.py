@@ -70,6 +70,20 @@ def check_clients() -> None:
             print("           (run after Scripts/fetch-python.sh, or pass --require-ytdlp)")
         return
 
+    # Importing the extractor table is not enough on its own: YoutubeDL pulls
+    # in more of yt_dlp.update at construction time than at import time, and
+    # fetch-python.sh replaces that module with a stub. Check what the app
+    # actually does. This runs even when the Vendor cache hits and the fetch
+    # script is skipped.
+    try:
+        from yt_dlp import YoutubeDL
+        with YoutubeDL({"quiet": True, "no_warnings": True, "skip_download": True}):
+            pass
+        check(True, "vendored yt-dlp constructs a YoutubeDL")
+    except Exception as exc:  # noqa: BLE001
+        check(False, "vendored yt-dlp constructs a YoutubeDL",
+              f"{exc} -- the self-update stub in fetch-python.sh is probably missing a name")
+
     def https_policy(client: dict):
         for protocol, policy in (client.get("GVS_PO_TOKEN_POLICY") or {}).items():
             if getattr(protocol, "name", "") == "HTTPS":
