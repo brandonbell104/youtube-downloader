@@ -17,6 +17,7 @@ struct PlayerView: View {
     @State private var speed: Double = 1
     @State private var observer: Any?
     @State private var resumedFrom: Double?
+    @State private var dragOffset: CGFloat = 0
 
     var body: some View {
         ZStack {
@@ -38,9 +39,37 @@ struct PlayerView: View {
             subtitleLayer
             controlsLayer
         }
+        .offset(y: dragOffset)
+        // Simultaneous, so AVKit still gets its own taps and scrubs. Only
+        // downward drags that are clearly vertical count, which keeps the
+        // scrubber -- a horizontal drag -- out of it.
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 24)
+                .onChanged { value in
+                    guard isDismissDrag(value.translation) else { return }
+                    dragOffset = value.translation.height
+                }
+                .onEnded { value in
+                    let farEnough = value.translation.height > 140
+                    let flicked = value.predictedEndTranslation.height > 320
+                    if isDismissDrag(value.translation), farEnough || flicked {
+                        dismiss()
+                    } else {
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                            dragOffset = 0
+                        }
+                    }
+                }
+        )
         .statusBarHidden()
         .onAppear(perform: start)
         .onDisappear(perform: stop)
+    }
+
+    /// Downward, and more vertical than horizontal. The ratio is what stops a
+    /// slightly sloped scrub from throwing the player away mid-video.
+    private func isDismissDrag(_ translation: CGSize) -> Bool {
+        translation.height > 0 && translation.height > abs(translation.width) * 1.5
     }
 
     // MARK: - Overlays
@@ -71,9 +100,18 @@ struct PlayerView: View {
 
     private var controlsLayer: some View {
         VStack {
-            HStack(spacing: 16) {
-                Spacer()
+            // Centred, non-interactive, and purely a hint that the view can be
+            // pulled down -- a gesture nobody finds unless it is advertised.
+            Capsule()
+                .fill(.white.opacity(0.5))
+                .frame(width: 36, height: 5)
+                .padding(.top, 8)
+                .allowsHitTesting(false)
 
+            // Leading edge on purpose. These used to sit top-right, on top of
+            // AVKit's own volume and routing controls, so the two fought for
+            // the same corner.
+            HStack(spacing: 16) {
                 if !cues.isEmpty {
                     Button {
                         showSubtitles.toggle()
@@ -102,6 +140,8 @@ struct PlayerView: View {
                         .symbolRenderingMode(.hierarchical)
                 }
                 .accessibilityLabel("Close")
+
+                Spacer()
             }
             .font(.title2)
             .foregroundStyle(.white)

@@ -24,7 +24,14 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-15
+    # macOS 26, because Xcode 27 is what carries the iOS 27 SDK and it does
+    # not exist on the macos-15 image. Apple's ITMS-90725 warns that uploads
+    # must use that SDK from April 2027.
+    #
+    # If this label is ever unavailable the job will sit queued rather than
+    # fail; revert to macos-15 and the only consequence is the warning coming
+    # back.
+    runs-on: macos-26
     timeout-minutes: 45
 
     steps:
@@ -37,6 +44,10 @@ jobs:
           echo "Using ${latest}"
           sudo xcode-select -s "${latest}/Contents/Developer"
           xcodebuild -version
+          # Printed because ITMS-90725 is about this number and nothing in a
+          # green build otherwise reveals it.
+          echo "Available Xcodes: $(ls -d /Applications/Xcode*.app | tr '\n' ' ')"
+          xcodebuild -showsdks | grep -i iphoneos || true
 
       # The vendored runtime is ~50 MB and never changes unless the script
       # does, so it is worth keeping between runs.

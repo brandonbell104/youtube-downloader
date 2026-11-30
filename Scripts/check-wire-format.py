@@ -192,6 +192,17 @@ check("audioTimePitchAlgorithm" in player,
       "and keeps speech intelligible there")
 check("clearPlaybackPosition" in player,
       "finishing a video forgets its resume point")
+check("isDismissDrag" in player and "simultaneousGesture" in player,
+      "the player can be swiped down to close")
+# A plain vertical test would let a sloped scrub throw the player away.
+check("abs(translation.width) * 1.5" in player,
+      "and a sloped scrub does not trigger it")
+# These used to sit top-right, on top of AVKit's volume and routing controls.
+controls = re.search(r"private var controlsLayer.*?\n    \}", player, re.S)
+check(controls is not None, "the player has its own control row")
+check(controls is not None
+      and controls.group(0).index("Close") < controls.group(0).index("Spacer()"),
+      "which sits on the leading edge, clear of AVKit's own controls")
 
 coordinator_text = (ROOT / "YTDLPHub/Services/DownloadCoordinator.swift").read_text()
 # Captions are a nice-to-have; a video without them must not disturb a
