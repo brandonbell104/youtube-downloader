@@ -20,58 +20,60 @@ struct LibraryView: View {
     /// drops into the collection as soon as it is created.
     @State private var pendingItemForNewCollection: UUID?
 
+    // The body is split into named pieces deliberately. Chained onto one
+    // view, the toolbar, searchable, onChange and four alerts defeated the
+    // Swift type checker outright -- "unable to type-check this expression in
+    // reasonable time". Each piece below is small enough to check on its own.
+
     var body: some View {
         NavigationStack {
-            Group {
-                if library.items.isEmpty {
-                    EmptyStateView(
-                        symbol: "play.square.stack",
-                        title: "Your library is empty",
-                        message: "Downloads land here. They play offline and stay on the device until you delete them."
-                    )
-                } else {
-                    VStack(spacing: 0) {
-                        if !library.collections.isEmpty {
-                            collectionBar
-                        }
-                        list
-                    }
+            alerts(on: screen)
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        if library.items.isEmpty {
+            EmptyStateView(
+                symbol: "play.square.stack",
+                title: "Your library is empty",
+                message: "Downloads land here. They play offline and stay on the device until you delete them."
+            )
+        } else {
+            VStack(spacing: 0) {
+                if !library.collections.isEmpty {
+                    collectionBar
                 }
+                list
             }
+        }
+    }
+
+    private var screen: some View {
+        content
             .navigationTitle(selectedCollection?.name ?? "Library")
             .toolbar { toolbarContent }
             .searchable(text: $search, prompt: "Search downloads")
             .onAppear { library.prune() }
             .onChange(of: library.collections) { _, collections in
-                // A collection deleted elsewhere must not stay selected.
-                if let selected = selectedCollection,
-                   !collections.contains(where: { $0.id == selected.id }) {
-                    selectedCollection = nil
-                } else if let selected = selectedCollection,
-                          let fresh = collections.first(where: { $0.id == selected.id }) {
-                    selectedCollection = fresh
-                }
+                syncSelection(with: collections)
             }
             .fullScreenCover(item: $nowPlaying) { item in
                 PlayerView(item: item)
             }
+    }
+
+    private func alerts(on view: some View) -> some View {
+        view
             .alert("Copied", isPresented: $copiedDiagnostics) {
                 Button("OK", role: .cancel) { }
             } message: {
                 Text("The file's timing details are on the clipboard. Paste them into the conversation.")
             }
-            .alert("Rename", isPresented: Binding(
-                get: { renaming != nil },
-                set: { if !$0 { renaming = nil } }
-            )) {
+            .alert("Rename", isPresented: isRenamingItem) {
                 TextField("Title", text: $draftTitle)
                 Button("Cancel", role: .cancel) { renaming = nil }
-                Button("Save") {
-                    if let renaming, !draftTitle.trimmingCharacters(in: .whitespaces).isEmpty {
-                        library.rename(renaming, to: draftTitle)
-                    }
-                    renaming = nil
-                }
+                Button("Save") { commitRename() }
             }
             .alert("New collection", isPresented: $creatingCollection) {
                 TextField("Name", text: $draftCollectionName)
@@ -80,20 +82,51 @@ struct LibraryView: View {
             } message: {
                 Text("Group downloads together. The videos themselves aren't moved or copied.")
             }
-            .alert("Rename collection", isPresented: Binding(
-                get: { renamingCollection != nil },
-                set: { if !$0 { renamingCollection = nil } }
-            )) {
+            .alert("Rename collection", isPresented: isRenamingCollection) {
                 TextField("Name", text: $draftCollectionName)
                 Button("Cancel", role: .cancel) { renamingCollection = nil }
-                Button("Save") {
-                    let name = draftCollectionName.trimmingCharacters(in: .whitespaces)
-                    if let renamingCollection, !name.isEmpty {
-                        library.renameCollection(renamingCollection, to: name)
-                    }
-                    renamingCollection = nil
-                }
+                Button("Save") { commitCollectionRename() }
             }
+    }
+
+    // MARK: - Alert plumbing
+    //
+    // Bindings and actions as named members rather than inline closures, for
+    // the same type-checking reason.
+
+    private var isRenamingItem: Binding<Bool> {
+        Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })
+    }
+
+    private var isRenamingCollection: Binding<Bool> {
+        Binding(get: { renamingCollection != nil }, set: { if !$0 { renamingCollection = nil } })
+    }
+
+    private func commitRename() {
+        guard let renaming, !draftTitle.trimmingCharacters(in: .whitespaces).isEmpty else {
+            self.renaming = nil
+            return
+        }
+        library.rename(renaming, to: draftTitle)
+        self.renaming = nil
+    }
+
+    private func commitCollectionRename() {
+        let name = draftCollectionName.trimmingCharacters(in: .whitespaces)
+        if let renamingCollection, !name.isEmpty {
+            library.renameCollection(renamingCollection, to: name)
+        }
+        renamingCollection = nil
+    }
+
+    /// Keeps the chosen collection in step with the store: dropped if it was
+    /// deleted, refreshed if its contents changed.
+    private func syncSelection(with collections: [LibraryCollection]) {
+        guard let selected = selectedCollection else { return }
+        if let fresh = collections.first(where: { $0.id == selected.id }) {
+            selectedCollection = fresh
+        } else {
+            selectedCollection = nil
         }
     }
 
