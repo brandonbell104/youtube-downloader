@@ -31,9 +31,16 @@ final class DownloadJob: ObservableObject, Identifiable {
         case .failed:
             return record.errorMessage ?? "Something went wrong."
         case .completed:
-            return [record.metadata?.formattedDuration, Formatters.bytes(record.totalReceived)]
+            let detail = [record.metadata?.formattedDuration, Formatters.bytes(record.totalReceived)]
                 .compactMap { $0 }
                 .joined(separator: " · ")
+            // A video request that produced only audio has to say so. Left
+            // unsaid it reads as a broken download, which is how it was first
+            // reported.
+            guard record.plan?.degradedFromVideo == true else { return detail }
+            return detail.isEmpty
+                ? "Audio only — no compatible video rendition"
+                : "Audio only — no compatible video rendition · \(detail)"
         default:
             return record.state.displayName
         }

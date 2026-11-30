@@ -41,15 +41,35 @@ struct StreamOption: Codable, Identifiable, Hashable {
     /// can therefore be asked to fetch this stream itself. The built-in
     /// extractor leaves it nil, so its streams always go through URLSession.
     var sourceURL: String?
+    /// BCP-47 code of this rendition's audio, when it has any.
+    var language: String?
+    /// yt-dlp's ranking of that language: 10 is the video's original audio,
+    /// 5 the default for the viewer, lower for dubs. Nil from the built-in
+    /// extractor, which does not expose alternate audio tracks.
+    var languagePreference: Int?
 
     var hasVideo: Bool { kind != .audioOnly }
     var hasAudio: Bool { kind != .videoOnly }
 
-    /// AVFoundation can only mux MPEG-4 family tracks. WebM/VP9/Opus streams
-    /// are still listed, but they can't participate in a merge.
+    /// Whether AVFoundation can carry these tracks through a passthrough
+    /// remux: H.264 video and AAC audio, in an MPEG-4 container.
+    ///
+    /// The container alone is not enough to decide this. YouTube ships AV1 in
+    /// .mp4 just as it ships H.264, so a container-only test accepts a file
+    /// AVFoundation cannot use, and the merge then yields a movie with no
+    /// video track rather than an error. The codec is the thing that matters.
     var isMuxable: Bool {
-        container == "mp4" || container == "m4a"
+        guard container == "mp4" || container == "m4a" else { return false }
+        // Nil codecs means the resolver did not say; the container is then the
+        // only evidence available, so take it.
+        guard let codecs = codecs?.lowercased(), !codecs.isEmpty else { return true }
+        if hasVideo, !(codecs.contains("avc1") || codecs.contains("h264")) { return false }
+        if hasAudio, !(codecs.contains("mp4a") || codecs.contains("aac")) { return false }
+        return true
     }
+
+    /// True when this carries the video's own audio rather than a dub.
+    var isOriginalLanguage: Bool { (languagePreference ?? 0) >= 10 }
 
     var isAVPlayable: Bool { isMuxable }
 
