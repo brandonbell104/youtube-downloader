@@ -24,7 +24,14 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-15
+    # macOS 26 for the newest Xcode available, currently 26.6 against the
+    # macos-15 image's 26.2.
+    #
+    # This does NOT clear Apple's ITMS-90725, which wants the iOS 27 SDK from
+    # April 2027: Xcode 27 is not on any GitHub runner yet. The step below
+    # prints the SDK actually used, so whether that has changed is one glance
+    # at a build log rather than a guess or another mail from Apple.
+    runs-on: macos-26
     timeout-minutes: 45
 
     steps:
@@ -37,6 +44,10 @@ jobs:
           echo "Using ${latest}"
           sudo xcode-select -s "${latest}/Contents/Developer"
           xcodebuild -version
+          # Printed because ITMS-90725 is about this number and nothing in a
+          # green build otherwise reveals it.
+          echo "Available Xcodes: $(ls -d /Applications/Xcode*.app | tr '\n' ' ')"
+          xcodebuild -showsdks | grep -i iphoneos || true
 
       # The vendored runtime is ~50 MB and never changes unless the script
       # does, so it is worth keeping between runs.
@@ -165,6 +176,17 @@ jobs:
           # Without this key the build uploads and processes fine, then sits in
           # App Store Connect behind a Missing Compliance flag and is never
           # released to testers until someone answers the question by hand.
+          # Without these the downloads exist but are invisible in the Files
+          # app, which looks exactly like the app not saving anything.
+          for key in UIFileSharingEnabled LSSupportsOpeningDocumentsInPlace; do
+            if [ "$(plutil -extract "$key" raw "$app/Info.plist" 2>/dev/null)" = "true" ]; then
+              echo "  ok       Info.plist declares $key"
+            else
+              echo "::error::Info.plist does not set $key; downloads will not appear in the Files app"
+              missing=1
+            fi
+          done
+
           if [ "$(plutil -extract ITSAppUsesNonExemptEncryption raw "$app/Info.plist" 2>/dev/null)" = "false" ]; then
             echo "  ok       export compliance answered in Info.plist"
           else

@@ -70,11 +70,6 @@ final class AppSettings: ObservableObject {
         didSet { defaults.set(subtitlesOnByDefault, forKey: Key.subtitlesOnByDefault) }
     }
 
-    /// Carried between videos, like a podcast app, rather than reset each time.
-    @Published var playbackSpeed: Double {
-        didSet { defaults.set(playbackSpeed, forKey: Key.playbackSpeed) }
-    }
-
     @Published var saveToPhotos: Bool {
         didSet { defaults.set(saveToPhotos, forKey: Key.saveToPhotos) }
     }
@@ -93,10 +88,7 @@ final class AppSettings: ObservableObject {
         self.downloadSubtitles = defaults.object(forKey: Key.downloadSubtitles) as? Bool ?? true
         self.subtitleLanguage = defaults.string(forKey: Key.subtitleLanguage)
             ?? Locale.current.language.languageCode?.identifier ?? "en"
-        self.subtitlesOnByDefault = defaults.object(forKey: Key.subtitlesOnByDefault) as? Bool ?? false
-        // A stored 0 means "never set", not "frozen".
-        let storedSpeed = defaults.double(forKey: Key.playbackSpeed)
-        self.playbackSpeed = storedSpeed > 0 ? storedSpeed : 1
+        self.subtitlesOnByDefault = defaults.object(forKey: Key.subtitlesOnByDefault) as? Bool ?? true
         self.saveToPhotos = defaults.bool(forKey: Key.saveToPhotos)
     }
 
@@ -148,7 +140,6 @@ final class AppSettings: ObservableObject {
         static let downloadSubtitles = "downloadSubtitles"
         static let subtitleLanguage = "subtitleLanguage"
         static let subtitlesOnByDefault = "subtitlesOnByDefault"
-        static let playbackSpeed = "playbackSpeed"
         static let saveToPhotos = "saveToPhotos"
     }
 }

@@ -187,11 +187,47 @@ check("abs(previous - seconds) >= 1" in store,
       "otherwise every playback tick rewrites the whole library file")
 
 player = (ROOT / "YTDLPHub/Views/PlayerView.swift").read_text()
-check("2.5, 3" in player, "playback speed goes past 2x")
-check("audioTimePitchAlgorithm" in player,
-      "and keeps speech intelligible there")
+# Subtitles were unfindable: the button only rendered when cues existed, so
+# a video without them showed nothing and explained nothing.
+controls_src = re.search(r"private var controlsLayer.*?\n    \}", player, re.S)
+check(controls_src is not None and "if !cues.isEmpty {" not in controls_src.group(0),
+      "the captions button is always rendered",
+      "hiding it leaves nothing to find and no way to tell off from absent")
+check("No subtitles were downloaded" in player,
+      "and says so when a video has none")
+settings_src = (ROOT / "YTDLPHub/Services/AppSettings.swift").read_text()
+check("Key.subtitlesOnByDefault) as? Bool ?? true" in settings_src,
+      "subtitles start visible when a video has them")
+check("playbackSpeed" not in settings_src and "playbackSpeed" not in player,
+      "the speed control is gone, as asked")
+library_src = (ROOT / "YTDLPHub/Views/LibraryView.swift").read_text()
+# The doubled-duration file is gigabytes and cannot be sent anywhere; its
+# timing data is a few lines of text.
+diagnostics = (ROOT / "YTDLPHub/Services/MediaDiagnostics.swift").read_text()
+check("formatDescriptions" in diagnostics and "timeRange" in diagnostics,
+      "file diagnostics report the timing a duration bug lives in")
+check("Copy file diagnostics" in library_src,
+      "and the library can put them on the clipboard")
+settings_view = (ROOT / "YTDLPHub/Views/SettingsView.swift").read_text()
+# Two bugs have now been investigated against a build predating their fix.
+check("CFBundleVersion" in settings_view,
+      "Settings shows the build number")
+check("Get subtitles" in library_src,
+      "subtitles can be fetched for a download that already exists",
+      "otherwise anything downloaded earlier would need downloading again")
 check("clearPlaybackPosition" in player,
       "finishing a video forgets its resume point")
+check("isDismissDrag" in player and "simultaneousGesture" in player,
+      "the player can be swiped down to close")
+# A plain vertical test would let a sloped scrub throw the player away.
+check("abs(translation.width) * 1.5" in player,
+      "and a sloped scrub does not trigger it")
+# These used to sit top-right, on top of AVKit's volume and routing controls.
+controls = re.search(r"private var controlsLayer.*?\n    \}", player, re.S)
+check(controls is not None, "the player has its own control row")
+check(controls is not None
+      and controls.group(0).index("Close") < controls.group(0).index("Spacer()"),
+      "which sits on the leading edge, clear of AVKit's own controls")
 
 coordinator_text = (ROOT / "YTDLPHub/Services/DownloadCoordinator.swift").read_text()
 # Captions are a nice-to-have; a video without them must not disturb a
@@ -276,6 +312,22 @@ check("ScreenWakeLock.shared.acquire" in coordinator
       "and so does merging, which runs after them")
 
 merger = (ROOT / "YTDLPHub/Services/MediaMerger.swift").read_text()
+# Clamping the two tracks to each other does not help when both files claim
+# the same wrong length, which is what a 2.5 hour video arriving as 5 hours
+# turned out to be. The extractor's duration is independent of the bytes.
+check("func resolveDuration" in merger,
+      "an implausible file duration is corrected against the extractor's")
+check("expectedDuration" in merger and merger.count("expectedDuration") >= 3,
+      "both the merge and the single-file path take that duration")
+check("minimumOvershoot" in merger and "tolerance" in merger,
+      "with a tolerance, so a healthy file is never trimmed")
+coordinator_src = (ROOT / "YTDLPHub/Services/DownloadCoordinator.swift").read_text()
+check("expectedDuration: expected" in coordinator_src,
+      "and the coordinator supplies it")
+check("note: note" in coordinator_src,
+      "a correction is recorded rather than applied silently")
+library_view = (ROOT / "YTDLPHub/Views/LibraryView.swift").read_text()
+check("item.note" in library_view, "and shown on the row")
 # Inserting the asset's full duration for video while clamping only audio
 # turned a 2.5 hour download into 5 hours of silent tail.
 check("min(videoRange.duration, audioRange.duration)" in merger,

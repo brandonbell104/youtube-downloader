@@ -32,7 +32,14 @@ on:
 
 jobs:
   testflight:
-    runs-on: macos-15
+    # macOS 26 for the newest Xcode available, currently 26.6 against the
+    # macos-15 image's 26.2.
+    #
+    # This does NOT clear Apple's ITMS-90725, which wants the iOS 27 SDK from
+    # April 2027: Xcode 27 is not on any GitHub runner yet. The step below
+    # prints the SDK actually used, so whether that has changed is one glance
+    # at a build log rather than a guess or another mail from Apple.
+    runs-on: macos-26
     timeout-minutes: 60
 
     env:
@@ -96,6 +103,10 @@ jobs:
           latest="$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
           sudo xcode-select -s "${latest}/Contents/Developer"
           xcodebuild -version
+          # Printed because ITMS-90725 is about this number and nothing in a
+          # green build otherwise reveals it.
+          echo "Available Xcodes: $(ls -d /Applications/Xcode*.app | tr '\n' ' ')"
+          xcodebuild -showsdks | grep -i iphoneos || true
 
       - name: Restore vendored Python
         id: python-cache

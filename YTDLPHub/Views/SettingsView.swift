@@ -35,18 +35,6 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                Section("Playback") {
-                    Picker("Default speed", selection: $settings.playbackSpeed) {
-                        ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0], id: \.self) { value in
-                            Text(value == value.rounded() ? "\(Int(value))×" : String(format: "%g×", value))
-                                .tag(value)
-                        }
-                    }
-                    Text("Carried between videos, and changeable while one plays.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-
                 Section("Subtitles") {
                     Toggle("Download subtitles", isOn: $settings.downloadSubtitles)
                     if settings.downloadSubtitles {
@@ -120,10 +108,15 @@ struct SettingsView: View {
                 } header: {
                     Text("Storage")
                 } footer: {
-                    Text("Files live in the app's Documents folder and are visible in the Files app under \"YTDLP Hub\". Deleting the app deletes them.")
+                    Text("Downloads are in the Files app: Browse → On My iPhone → YTDLP Hub → Library. Not in Photos unless \"Also save videos to Photos\" is on. Deleting the app deletes them.")
                 }
 
                 Section {
+                    // Twice now a bug has been investigated against a build
+                    // that predated its fix. The build number is the fastest
+                    // way to rule that out.
+                    LabeledContent("Version", value: Self.versionString)
+
                     Text("Downloading from YouTube is against YouTube's Terms of Service unless the video offers a download button or you own the content. Use this for videos you have the right to keep.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
@@ -186,6 +179,14 @@ struct SettingsView: View {
                 serverStatus = .failed(error.localizedDescription)
             }
         }
+    }
+
+    /// Marketing version and build, e.g. "1.0 (14)".
+    private static var versionString: String {
+        let info = Bundle.main.infoDictionary
+        let short = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        return "\(short) (\(build))"
     }
 
     private struct Health: Decodable {
