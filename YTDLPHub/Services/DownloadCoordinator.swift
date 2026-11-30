@@ -218,7 +218,8 @@ final class DownloadCoordinator: ObservableObject {
 
                 try Task.checkCancellation()
                 guard let self, let job else { return }
-                self.complete(job, plan: plan, output: output, note: report?.note)
+                _ = report
+                self.complete(job, plan: plan, output: output)
             } catch is CancellationError {
                 return
             } catch {
@@ -229,7 +230,7 @@ final class DownloadCoordinator: ObservableObject {
         }
     }
 
-    private func complete(_ job: DownloadJob, plan: DownloadPlan, output: URL, note: String? = nil) {
+    private func complete(_ job: DownloadJob, plan: DownloadPlan, output: URL) {
         let metadata = job.record.metadata
         let item = LibraryItem(
             title: metadata?.title ?? output.deletingPathExtension().lastPathComponent,
@@ -241,8 +242,7 @@ final class DownloadCoordinator: ObservableObject {
             duration: metadata?.duration,
             fileSize: Paths.fileSize(at: output),
             isAudioOnly: plan.isAudioOnly,
-            qualityLabel: StreamSelector.label(for: plan),
-            note: note
+            qualityLabel: StreamSelector.label(for: plan)
         )
         library.add(item)
 

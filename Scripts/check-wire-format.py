@@ -333,13 +333,23 @@ check("minimumOvershoot" in merger and "tolerance" in merger,
 coordinator_src = (ROOT / "YTDLPHub/Services/DownloadCoordinator.swift").read_text()
 check("expectedDuration: expected" in coordinator_src,
       "and the coordinator supplies it")
-check("note: note" in coordinator_src,
-      "a correction is recorded rather than applied silently")
+swift_sources = [q for q in (ROOT / "YTDLPHub").rglob("*.swift")]
+trimmed_text = [
+    q.relative_to(ROOT).as_posix() for q in swift_sources
+    if "Trimmed to" in q.read_text()
+]
+check(not trimmed_text,
+      "no video carries a 'trimmed' label",
+      f"still produced by {trimmed_text}")
 library_view = (ROOT / "YTDLPHub/Views/LibraryView.swift").read_text()
 check("item.note" not in library_view,
       "and kept off the library row, as asked")
-check("item.note" in diagnostics,
-      "while still reaching the diagnostics report")
+player_src = (ROOT / "YTDLPHub/Views/PlayerView.swift").read_text()
+check("xmark.circle" not in player_src,
+      "the full-screen player has no close button, as asked",
+      "swiping down is the way out")
+check("controlsVisible" in player_src and "scheduleHide" in player_src,
+      "and its caption button hides with the other controls")
 # Inserting the asset's full duration for video while clamping only audio
 # turned a 2.5 hour download into 5 hours of silent tail.
 check("min(videoRange.duration, audioRange.duration)" in merger,

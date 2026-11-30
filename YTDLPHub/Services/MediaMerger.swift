@@ -33,12 +33,11 @@ enum MediaMerger {
         var written: Double
         /// True when the files were longer than the video really is and were
         /// cut back to the extractor's figure.
+        ///
+        /// Carried for the merge's own use. It is deliberately not turned
+        /// into any user-facing sentence: a trimmed file should simply be the
+        /// right length, not carry a label about it forever.
         var corrected: Bool
-
-        var note: String? {
-            guard corrected else { return nil }
-            return "Trimmed to \(Formatters.duration(seconds: written)) — the downloaded file claimed \(Formatters.duration(seconds: measured))"
-        }
     }
 
     /// A file is treated as wrong, rather than merely imprecise, once it
