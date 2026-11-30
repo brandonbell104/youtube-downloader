@@ -212,6 +212,14 @@ settings_view = (ROOT / "YTDLPHub/Views/SettingsView.swift").read_text()
 # Two bugs have now been investigated against a build predating their fix.
 check("CFBundleVersion" in settings_view,
       "Settings shows the build number")
+check("subtitleOutcome" in library_src,
+      "a caption fetch always says what happened",
+      "silence made a video with no captions look like a broken fetch")
+bridge_src = (ROOT / "Scripts/ytdlp_bridge.py").read_text()
+check("_pick_subtitle_track" in bridge_src and '"available"' in bridge_src,
+      "and reports which languages the video does offer")
+check("watchedFraction" in library_src and ".red" in library_src,
+      "the library row shows how far through a video you are")
 check("Get subtitles" in library_src,
       "subtitles can be fetched for a download that already exists",
       "otherwise anything downloaded earlier would need downloading again")
@@ -225,9 +233,10 @@ check("abs(translation.width) * 1.5" in player,
 # These used to sit top-right, on top of AVKit's volume and routing controls.
 controls = re.search(r"private var controlsLayer.*?\n    \}", player, re.S)
 check(controls is not None, "the player has its own control row")
-check(controls is not None
-      and controls.group(0).index("Close") < controls.group(0).index("Spacer()"),
-      "which sits on the leading edge, clear of AVKit's own controls")
+button_row = re.search(r"HStack\(spacing: 20\).*?\n            \}", player, re.S)
+check(button_row is not None and button_row.group(0).count("Spacer()") == 2,
+      "which is centred, clear of AVKit's controls in both corners",
+      "a Spacer on each side; one side only would push it into a corner")
 
 coordinator_text = (ROOT / "YTDLPHub/Services/DownloadCoordinator.swift").read_text()
 # Captions are a nice-to-have; a video without them must not disturb a
@@ -327,7 +336,10 @@ check("expectedDuration: expected" in coordinator_src,
 check("note: note" in coordinator_src,
       "a correction is recorded rather than applied silently")
 library_view = (ROOT / "YTDLPHub/Views/LibraryView.swift").read_text()
-check("item.note" in library_view, "and shown on the row")
+check("item.note" not in library_view,
+      "and kept off the library row, as asked")
+check("item.note" in diagnostics,
+      "while still reaching the diagnostics report")
 # Inserting the asset's full duration for video while clamping only audio
 # turned a 2.5 hour download into 5 hours of silent tail.
 check("min(videoRange.duration, audioRange.duration)" in merger,

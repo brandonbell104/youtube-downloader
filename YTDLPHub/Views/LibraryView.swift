@@ -8,6 +8,7 @@ struct LibraryView: View {
     /// tapped twice.
     @State private var fetchingSubtitles: Set<UUID> = []
     @State private var copiedDiagnostics = false
+    @State private var subtitleOutcome: String?
     @State private var search = ""
     @State private var nowPlaying: LibraryItem?
     @State private var renaming: LibraryItem?
@@ -65,6 +66,14 @@ struct LibraryView: View {
 
     private func alerts(on view: some View) -> some View {
         view
+            .alert("Subtitles", isPresented: Binding(
+                get: { subtitleOutcome != nil },
+                set: { if !$0 { subtitleOutcome = nil } }
+            )) {
+                Button("OK", role: .cancel) { subtitleOutcome = nil }
+            } message: {
+                Text(subtitleOutcome ?? "")
+            }
             .alert("Copied", isPresented: $copiedDiagnostics) {
                 Button("OK", role: .cancel) { }
             } message: {
@@ -344,13 +353,16 @@ struct LibraryView: View {
         let stem = URL(fileURLWithPath: item.relativePath).deletingPathExtension().lastPathComponent
 
         Task {
-            let result = await SubtitleFetcher.fetch(
+            let outcome = await SubtitleFetcher.outcome(
                 sourceURL: source, stem: stem, language: settings.subtitleLanguage)
-            if let result {
+            if case .saved(let result) = outcome {
                 library.attachSubtitles(
                     path: result.relativePath, language: result.language, to: item.id)
             }
             fetchingSubtitles.remove(item.id)
+            // Always said out loud. Doing nothing silently is what made this
+            // look broken when a video simply had no captions.
+            subtitleOutcome = outcome.message
         }
     }
 
@@ -394,14 +406,22 @@ struct LibraryRow: View {
                         .foregroundStyle(.white.opacity(0.9))
                         .shadow(radius: 2)
                 }
-                // How far in you got, in the place video apps put it.
-                if let watched = item.watchedFraction, watched > 0.01 {
+                // How far in you got, in the place and shape video apps put
+                // it: a dim full-width track with a red bar over it, so the
+                // remaining portion reads as remaining rather than absent.
+                if let watched = item.watchedFraction, watched > 0.005 {
                     GeometryReader { proxy in
-                        Rectangle()
-                            .fill(.red)
-                            .frame(width: proxy.size.width * watched, height: 3)
-                            .frame(maxHeight: .infinity, alignment: .bottom)
+                        ZStack(alignment: .leading) {
+                            Rectangle()
+                                .fill(.black.opacity(0.45))
+                                .frame(height: 4)
+                            Rectangle()
+                                .fill(.red)
+                                .frame(width: max(2, proxy.size.width * watched), height: 4)
+                        }
+                        .frame(maxHeight: .infinity, alignment: .bottom)
                     }
+                    .accessibilityLabel("\(Int(watched * 100)) percent watched")
                 }
             }
             .frame(width: 96, height: 60)
@@ -421,12 +441,6 @@ struct LibraryRow: View {
                             .foregroundStyle(.secondary)
                             .accessibilityLabel("Has subtitles")
                     }
-                }
-                if let note = item.note {
-                    Label(note, systemImage: "scissors")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
                 }
                 if !item.exists {
                     Label("File missing", systemImage: "exclamationmark.triangle")

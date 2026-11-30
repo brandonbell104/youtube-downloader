@@ -109,10 +109,13 @@ struct PlayerView: View {
                 .padding(.top, 8)
                 .allowsHitTesting(false)
 
-            // Leading edge on purpose. These used to sit top-right, on top of
-            // AVKit's own volume and routing controls, so the two fought for
-            // the same corner.
-            HStack(spacing: 16) {
+            // Centred, because both top corners are taken. These started
+            // top-right over AVKit's volume control, moved to the leading
+            // edge, and landed on its AirPlay button instead. AVKit puts its
+            // controls in the corners and leaves the middle empty, so that is
+            // where these go.
+            HStack(spacing: 20) {
+                Spacer()
                 // Always rendered. Hiding it when a video has no captions
                 // left nothing to find and no way to tell whether subtitles
                 // were off or simply absent.
@@ -143,6 +146,7 @@ struct PlayerView: View {
 
                 Spacer()
             }
+            .padding(.top, 2)
             .font(.title2)
             .foregroundStyle(.white)
             .padding()
