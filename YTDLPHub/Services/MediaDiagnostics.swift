@@ -24,9 +24,6 @@ enum MediaDiagnostics {
         } else {
             lines.append("Expected:  not recorded")
         }
-        if let note = item.note {
-            lines.append("Note:      \(note)")
-        }
 
         guard item.exists else {
             lines.append("")

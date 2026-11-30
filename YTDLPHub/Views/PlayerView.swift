@@ -18,6 +18,8 @@ struct PlayerView: View {
     @State private var resumedFrom: Double?
     @State private var dragOffset: CGFloat = 0
     @State private var message: String?
+    @State private var controlsVisible = true
+    @State private var hideControls: Task<Void, Never>?
 
     var body: some View {
         ZStack {
@@ -41,6 +43,9 @@ struct PlayerView: View {
             messageLayer
         }
         .offset(y: dragOffset)
+        // Simultaneous so AVKit still toggles its own controls on the same
+        // tap; the two then appear and disappear together.
+        .simultaneousGesture(TapGesture().onEnded { toggleControls() })
         // Simultaneous, so AVKit still gets its own taps and scrubs. Only
         // downward drags that are clearly vertical count, which keeps the
         // scrubber -- a horizontal drag -- out of it.
@@ -63,8 +68,32 @@ struct PlayerView: View {
                 }
         )
         .statusBarHidden()
-        .onAppear(perform: start)
-        .onDisappear(perform: stop)
+        .onAppear {
+            start()
+            scheduleHide()
+        }
+        .onDisappear {
+            hideControls?.cancel()
+            stop()
+        }
+    }
+
+    private func toggleControls() {
+        hideControls?.cancel()
+        controlsVisible.toggle()
+        if controlsVisible { scheduleHide() }
+    }
+
+    /// Fades the overlay out after a few idle seconds, the way the system's
+    /// controls behave. Any new tap cancels the pending hide first, so the
+    /// timer never fires against controls the viewer just asked for.
+    private func scheduleHide() {
+        hideControls?.cancel()
+        hideControls = Task {
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled else { return }
+            controlsVisible = false
+        }
     }
 
     /// Downward, and more vertical than horizontal. The ratio is what stops a
@@ -109,10 +138,13 @@ struct PlayerView: View {
                 .padding(.top, 8)
                 .allowsHitTesting(false)
 
-            // Leading edge on purpose. These used to sit top-right, on top of
-            // AVKit's own volume and routing controls, so the two fought for
-            // the same corner.
-            HStack(spacing: 16) {
+            // Centred, because both top corners are taken. These started
+            // top-right over AVKit's volume control, moved to the leading
+            // edge, and landed on its AirPlay button instead. AVKit puts its
+            // controls in the corners and leaves the middle empty, so that is
+            // where these go.
+            HStack(spacing: 20) {
+                Spacer()
                 // Always rendered. Hiding it when a video has no captions
                 // left nothing to find and no way to tell whether subtitles
                 // were off or simply absent.
@@ -133,16 +165,9 @@ struct PlayerView: View {
                                     ? "No subtitles available"
                                     : (showSubtitles ? "Hide subtitles" : "Show subtitles"))
 
-                Button {
-                    dismiss()
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .symbolRenderingMode(.hierarchical)
-                }
-                .accessibilityLabel("Close")
-
                 Spacer()
             }
+            .padding(.top, 2)
             .font(.title2)
             .foregroundStyle(.white)
             .padding()
@@ -153,6 +178,11 @@ struct PlayerView: View {
                 resumeNotice(resumedFrom)
             }
         }
+        // Comes and goes with a tap, as the system's own controls do, so it
+        // is not permanently parked over the picture.
+        .opacity(controlsVisible ? 1 : 0)
+        .animation(.easeInOut(duration: 0.25), value: controlsVisible)
+        .allowsHitTesting(controlsVisible)
     }
 
     /// Says where playback picked up, and offers to go back to the start --

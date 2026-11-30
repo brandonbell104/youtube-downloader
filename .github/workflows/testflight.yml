@@ -204,6 +204,53 @@ jobs:
         if: always()
         run: rm -rf "$RUNNER_TEMP/keys"
 
+      # Signing failures read as Xcode noise and say nothing about the one
+      # action that fixes them, which only the account holder can take. The
+      # known ones are named here so the run explains itself.
+      - name: Explain a signing failure
+        if: failure()
+        run: |
+          log="archive.log"
+          [ -f export.log ] && log="$log export.log"
+          {
+            echo "## Build ${{ github.run_number }} failed"
+            echo
+            if grep -qi "maximum number of certificates" $log 2>/dev/null; then
+              echo "### Apple's certificate limit is full"
+              echo
+              echo "Signing creates a distribution certificate when it cannot reuse one,"
+              echo "and the account is now at Apple's cap. Nothing in this repository can"
+              echo "clear it."
+              echo
+              echo "On any device, including a phone:"
+              echo
+              echo "1. developer.apple.com/account/resources/certificates/list"
+              echo "2. Sign in, and look for **Apple Distribution** certificates."
+              echo "3. Revoke the older ones. Keep the newest, and keep any you use elsewhere."
+              echo "4. Run this workflow again."
+              echo
+              echo "Revoking only affects signing new builds. Builds already on TestFlight"
+              echo "and in the App Store keep working."
+            elif grep -qi "No profiles for" $log 2>/dev/null; then
+              echo "### No provisioning profile"
+              echo
+              echo "Usually a knock-on from a certificate that could not be created; check"
+              echo "the certificate list first. Otherwise confirm the bundle identifier"
+              echo "secret matches the app in App Store Connect."
+            elif grep -qi "Cloud signing permission error\|not authorized" $log 2>/dev/null; then
+              echo "### The API key lacks permission"
+              echo
+              echo "Cloud-managed signing needs the App Store Connect key to have the"
+              echo "**Admin** role. App Manager is not enough. See docs/SHIPPING.md."
+            else
+              echo "No known signing failure matched. First errors from the log:"
+              echo
+              echo '```'
+              grep -hE "error:" $log 2>/dev/null | sort -u | head -15 || echo "none found"
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload logs on failure
         if: failure()
         uses: actions/upload-artifact@v4

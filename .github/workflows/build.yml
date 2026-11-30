@@ -7,9 +7,19 @@ name: Build
 # Compiler errors are pulled out into the run summary so they can be copied
 # straight back into a conversation.
 
+# Pushes to main only, plus every pull request.
+#
+# This used to run on every branch push as well, which meant a branch with
+# an open PR fired two builds at once: one for the push, one for the PR.
+# The account has a single concurrent macOS runner, so the two raced, one
+# took the machine and the other waited fifteen minutes for a second one
+# and was cancelled without running a step. That read as a failed build and
+# was nothing of the kind.
+#
+# A branch with no PR yet gets no build. Opening the PR starts one.
 on:
   push:
-    branches: ["**"]
+    branches: ["main"]
     # macOS runners bill at 10x, so documentation pushes should not trigger one.
     paths-ignore:
       - "**/*.md"
@@ -18,8 +28,11 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Keyed to the branch under test, which is the PR's head branch for a pull
+# request and the branch itself for a push, so a new commit supersedes the
+# build still running for the previous one instead of queueing behind it.
 concurrency:
-  group: build-${{ github.ref }}
+  group: build-${{ github.event.pull_request.head.ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:

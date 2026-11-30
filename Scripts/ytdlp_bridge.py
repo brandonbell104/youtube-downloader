@@ -223,19 +223,60 @@ def download(url: str, format_id: str, destination: str) -> str:
     return json.dumps({"path": destination, "bytes": os.path.getsize(destination)})
 
 
+def _pick_subtitle_track(subtitles: dict, automatic: dict, language: str):
+    """Choose which caption track to fetch.
+
+    Returns (kind, language_code, track) or None. Separated out and free of
+    network access so the choice can be tested directly.
+
+    Human captions beat automatic ones. Within each, an exact language match
+    beats a regional variant of it ("en-GB" for "en"), which beats anything
+    else -- a video captioned only in another language is still better than
+    no captions, and the caller is told which it got.
+    """
+    def best_language(available: dict):
+        if not available:
+            return None
+        if language in available:
+            return language
+        prefix = language.split("-")[0].lower()
+        variants = sorted(
+            code for code in available
+            if code.lower().split("-")[0] == prefix
+        )
+        if variants:
+            return variants[0]
+        return sorted(available)[0]
+
+    for kind, available in (("subtitles", subtitles), ("automatic", automatic)):
+        code = best_language(available)
+        if code is None:
+            continue
+        tracks = [t for t in (available.get(code) or []) if t.get("url")]
+        if not tracks:
+            continue
+        # vtt is what the player parses; anything else would need converting
+        # and there is no ffmpeg here to do it.
+        track = next((t for t in tracks if t.get("ext") == "vtt"), None)
+        if track is None:
+            continue
+        return kind, code, track
+
+    return None
+
+
 def subtitles(url: str, destination_stem: str, language: str = "en") -> str:
-    """Fetch one subtitle track as WebVTT, returning where it landed.
+    """Fetch one caption track as WebVTT, returning where it landed.
 
-    yt-dlp already knows how to find both human and automatic captions and how
-    to ask for them in a sane format, so this hands it the whole job rather
-    than reimplementing the caption endpoints.
+    Reads the caption list out of the extraction and fetches the chosen track
+    itself, rather than asking yt-dlp to write the file. That is a little more
+    code, but it means the result can say what was available and which track
+    was taken -- and the first version of this returned nothing at all when it
+    found nothing, which made "this video has no captions" indistinguishable
+    from "the fetch is broken".
 
-    `destination_stem` is a path with no extension; yt-dlp appends the language
-    and format itself, so the actual filename is discovered afterwards rather
-    than assumed.
-
-    Missing subtitles are not an error. Plenty of videos have none, and that
-    should leave the download alone rather than failing it.
+    Missing captions are not an error. Plenty of videos have none, and that
+    must not disturb a download that already succeeded.
     """
     _prepare_certificates()
 
@@ -244,49 +285,52 @@ def subtitles(url: str, destination_stem: str, language: str = "en") -> str:
     except Exception as exc:  # noqa: BLE001
         return json.dumps({"error": "The bundled yt-dlp could not be loaded: %s" % exc})
 
-    folder = os.path.dirname(destination_stem)
-    stem = os.path.basename(destination_stem)
-
     options = _options()
-    options.update({
-        "skip_download": True,
-        "writesubtitles": True,
-        # Most YouTube videos have only automatic captions, and for the
-        # purpose of reading along they are what people actually want.
-        "writeautomaticsub": True,
-        "subtitleslangs": [language, language + ".*"],
-        "subtitlesformat": "vtt",
-        "outtmpl": destination_stem + ".%(ext)s",
-        "noprogress": True,
-        "postprocessors": [],
-    })
-
-    before = set(os.listdir(folder)) if os.path.isdir(folder) else set()
+    options.update({"writesubtitles": True, "writeautomaticsub": True})
 
     try:
         with YoutubeDL(options) as ydl:
-            ydl.download([url])
+            info = ydl.extract_info(url, download=False)
+            if info and info.get("_type") == "playlist":
+                entries = [e for e in (info.get("entries") or []) if e]
+                info = entries[0] if entries else None
+            if not info:
+                return json.dumps({"error": "yt-dlp found nothing behind that link."})
+
+            subs = info.get("subtitles") or {}
+            autos = info.get("automatic_captions") or {}
+            available = {
+                "subtitles": sorted(subs),
+                "automatic": sorted(autos),
+            }
+
+            chosen = _pick_subtitle_track(subs, autos, language)
+            if chosen is None:
+                # Said plainly, with what the video does offer, so the app can
+                # explain itself instead of silently doing nothing.
+                return json.dumps({"subtitles": None, "available": available})
+
+            kind, code, track = chosen
+            data = ydl.urlopen(track["url"]).read()
+
+        if not data:
+            return json.dumps({"subtitles": None, "available": available,
+                               "error": "The caption track was empty."})
+
+        path = "%s.%s.vtt" % (destination_stem, code)
+        with open(path, "wb") as handle:
+            handle.write(data)
     except Exception as exc:  # noqa: BLE001
         message = str(exc)
         if message.startswith("ERROR: "):
             message = message[len("ERROR: "):]
         return json.dumps({"error": message})
 
-    after = set(os.listdir(folder)) if os.path.isdir(folder) else set()
-    written = sorted(
-        name for name in (after - before)
-        if name.startswith(stem) and name.endswith(".vtt")
-    )
-    if not written:
-        return json.dumps({"subtitles": None})
-
-    name = written[0]
-    # "<stem>.<lang>.vtt" -- recover the language yt-dlp actually gave us,
-    # which may be a regional variant of the one asked for.
-    middle = name[len(stem):-len(".vtt")].strip(".")
     return json.dumps({
-        "subtitles": os.path.join(folder, name),
-        "language": middle or language,
+        "subtitles": path,
+        "language": code,
+        "kind": kind,
+        "available": available,
     })
 
 
