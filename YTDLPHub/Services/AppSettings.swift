@@ -55,6 +55,26 @@ final class AppSettings: ObservableObject {
         didSet { defaults.set(useYTDLPTransfer, forKey: Key.useYTDLPTransfer) }
     }
 
+    /// Fetch YouTube's captions alongside the video, when it has any.
+    @Published var downloadSubtitles: Bool {
+        didSet { defaults.set(downloadSubtitles, forKey: Key.downloadSubtitles) }
+    }
+
+    /// Language to ask for. yt-dlp may return a regional variant of it.
+    @Published var subtitleLanguage: String {
+        didSet { defaults.set(subtitleLanguage, forKey: Key.subtitleLanguage) }
+    }
+
+    /// Whether subtitles start visible when a video with them is opened.
+    @Published var subtitlesOnByDefault: Bool {
+        didSet { defaults.set(subtitlesOnByDefault, forKey: Key.subtitlesOnByDefault) }
+    }
+
+    /// Carried between videos, like a podcast app, rather than reset each time.
+    @Published var playbackSpeed: Double {
+        didSet { defaults.set(playbackSpeed, forKey: Key.playbackSpeed) }
+    }
+
     @Published var saveToPhotos: Bool {
         didSet { defaults.set(saveToPhotos, forKey: Key.saveToPhotos) }
     }
@@ -70,6 +90,13 @@ final class AppSettings: ObservableObject {
         self.remoteServerAddress = defaults.string(forKey: Key.remoteServerAddress) ?? ""
         self.remoteServerToken = defaults.string(forKey: Key.remoteServerToken) ?? ""
         self.useYTDLPTransfer = defaults.object(forKey: Key.useYTDLPTransfer) as? Bool ?? true
+        self.downloadSubtitles = defaults.object(forKey: Key.downloadSubtitles) as? Bool ?? true
+        self.subtitleLanguage = defaults.string(forKey: Key.subtitleLanguage)
+            ?? Locale.current.language.languageCode?.identifier ?? "en"
+        self.subtitlesOnByDefault = defaults.object(forKey: Key.subtitlesOnByDefault) as? Bool ?? false
+        // A stored 0 means "never set", not "frozen".
+        let storedSpeed = defaults.double(forKey: Key.playbackSpeed)
+        self.playbackSpeed = storedSpeed > 0 ? storedSpeed : 1
         self.saveToPhotos = defaults.bool(forKey: Key.saveToPhotos)
     }
 
@@ -118,6 +145,10 @@ final class AppSettings: ObservableObject {
         static let remoteServerAddress = "remoteServerAddress"
         static let remoteServerToken = "remoteServerToken"
         static let useYTDLPTransfer = "useYTDLPTransfer"
+        static let downloadSubtitles = "downloadSubtitles"
+        static let subtitleLanguage = "subtitleLanguage"
+        static let subtitlesOnByDefault = "subtitlesOnByDefault"
+        static let playbackSpeed = "playbackSpeed"
         static let saveToPhotos = "saveToPhotos"
     }
 }

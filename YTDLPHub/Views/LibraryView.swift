@@ -7,6 +7,13 @@ struct LibraryView: View {
     @State private var nowPlaying: LibraryItem?
     @State private var renaming: LibraryItem?
     @State private var draftTitle = ""
+    @State private var selectedCollection: LibraryCollection?
+    @State private var creatingCollection = false
+    @State private var renamingCollection: LibraryCollection?
+    @State private var draftCollectionName = ""
+    /// Set when "New collection…" is chosen from an item's menu, so the item
+    /// drops into the collection as soon as it is created.
+    @State private var pendingItemForNewCollection: UUID?
 
     var body: some View {
         NavigationStack {
@@ -18,21 +25,28 @@ struct LibraryView: View {
                         message: "Downloads land here. They play offline and stay on the device until you delete them."
                     )
                 } else {
-                    list
-                }
-            }
-            .navigationTitle("Library")
-            .toolbar {
-                if !library.items.isEmpty {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Text(Formatters.bytes(library.totalSize) ?? "")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
+                    VStack(spacing: 0) {
+                        if !library.collections.isEmpty {
+                            collectionBar
+                        }
+                        list
                     }
                 }
             }
+            .navigationTitle(selectedCollection?.name ?? "Library")
+            .toolbar { toolbarContent }
             .searchable(text: $search, prompt: "Search downloads")
             .onAppear { library.prune() }
+            .onChange(of: library.collections) { _, collections in
+                // A collection deleted elsewhere must not stay selected.
+                if let selected = selectedCollection,
+                   !collections.contains(where: { $0.id == selected.id }) {
+                    selectedCollection = nil
+                } else if let selected = selectedCollection,
+                          let fresh = collections.first(where: { $0.id == selected.id }) {
+                    selectedCollection = fresh
+                }
+            }
             .fullScreenCover(item: $nowPlaying) { item in
                 PlayerView(item: item)
             }
@@ -49,39 +63,134 @@ struct LibraryView: View {
                     renaming = nil
                 }
             }
+            .alert("New collection", isPresented: $creatingCollection) {
+                TextField("Name", text: $draftCollectionName)
+                Button("Cancel", role: .cancel) { pendingItemForNewCollection = nil }
+                Button("Create") { createCollection() }
+            } message: {
+                Text("Group downloads together. The videos themselves aren't moved or copied.")
+            }
+            .alert("Rename collection", isPresented: Binding(
+                get: { renamingCollection != nil },
+                set: { if !$0 { renamingCollection = nil } }
+            )) {
+                TextField("Name", text: $draftCollectionName)
+                Button("Cancel", role: .cancel) { renamingCollection = nil }
+                Button("Save") {
+                    let name = draftCollectionName.trimmingCharacters(in: .whitespaces)
+                    if let renamingCollection, !name.isEmpty {
+                        library.renameCollection(renamingCollection, to: name)
+                    }
+                    renamingCollection = nil
+                }
+            }
         }
     }
 
+    @ToolbarContentBuilder
+    private var toolbarContent: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            Menu {
+                Button {
+                    draftCollectionName = ""
+                    pendingItemForNewCollection = nil
+                    creatingCollection = true
+                } label: {
+                    Label("New collection", systemImage: "folder.badge.plus")
+                }
+                if let selected = selectedCollection {
+                    Button {
+                        draftCollectionName = selected.name
+                        renamingCollection = selected
+                    } label: {
+                        Label("Rename collection", systemImage: "pencil")
+                    }
+                    Button(role: .destructive) {
+                        library.deleteCollection(selected)
+                        selectedCollection = nil
+                    } label: {
+                        Label("Delete collection", systemImage: "trash")
+                    }
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+            }
+        }
+        if !library.items.isEmpty {
+            ToolbarItem(placement: .topBarLeading) {
+                Text(Formatters.bytes(library.totalSize) ?? "")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    // MARK: - Collections
+
+    private var collectionBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                chip(title: "All", symbol: "square.stack", count: library.items.count, isSelected: selectedCollection == nil) {
+                    selectedCollection = nil
+                }
+                ForEach(library.collections) { collection in
+                    chip(
+                        title: collection.name,
+                        symbol: collection.symbol,
+                        count: collection.count,
+                        isSelected: selectedCollection?.id == collection.id
+                    ) {
+                        selectedCollection = selectedCollection?.id == collection.id ? nil : collection
+                    }
+                }
+            }
+            .padding(.horizontal)
+            .padding(.vertical, 8)
+        }
+        .background(.bar)
+    }
+
+    private func chip(
+        title: String, symbol: String, count: Int, isSelected: Bool, action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: symbol)
+                Text(title)
+                Text("\(count)")
+                    .foregroundStyle(.secondary)
+            }
+            .font(.footnote.weight(isSelected ? .semibold : .regular))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .background(isSelected ? AnyShapeStyle(.tint.opacity(0.18)) : AnyShapeStyle(.quaternary),
+                        in: Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func createCollection() {
+        let name = draftCollectionName.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty else { pendingItemForNewCollection = nil; return }
+        let collection = library.createCollection(named: name)
+        if let itemID = pendingItemForNewCollection {
+            library.add(itemID, to: collection)
+        }
+        pendingItemForNewCollection = nil
+    }
+
+    // MARK: - List
+
     private var list: some View {
         List {
-            ForEach(filteredItems) { item in
+            ForEach(visibleItems) { item in
                 Button {
                     nowPlaying = item
                 } label: {
                     LibraryRow(item: item)
                 }
                 .buttonStyle(.plain)
-                .contextMenu {
-                    ShareLink(item: item.fileURL) {
-                        Label("Share", systemImage: "square.and.arrow.up")
-                    }
-                    Button {
-                        renaming = item
-                        draftTitle = item.title
-                    } label: {
-                        Label("Rename", systemImage: "pencil")
-                    }
-                    if let source = item.sourceURL, let url = URL(string: source) {
-                        Link(destination: url) {
-                            Label("Open original", systemImage: "safari")
-                        }
-                    }
-                    Button(role: .destructive) {
-                        library.delete(item)
-                    } label: {
-                        Label("Delete", systemImage: "trash")
-                    }
-                }
+                .contextMenu { menu(for: item) }
                 .swipeActions(edge: .trailing) {
                     Button(role: .destructive) {
                         library.delete(item)
@@ -94,14 +203,82 @@ struct LibraryView: View {
                     .tint(.blue)
                 }
             }
+            .onMove(perform: selectedCollection == nil ? nil : moveWithinCollection)
         }
         .listStyle(.plain)
     }
 
-    private var filteredItems: [LibraryItem] {
+    @ViewBuilder
+    private func menu(for item: LibraryItem) -> some View {
+        ShareLink(item: item.fileURL) {
+            Label("Share", systemImage: "square.and.arrow.up")
+        }
+        Button {
+            renaming = item
+            draftTitle = item.title
+        } label: {
+            Label("Rename", systemImage: "pencil")
+        }
+
+        Menu {
+            ForEach(library.collections) { collection in
+                Button {
+                    if collection.contains(item.id) {
+                        library.remove(item.id, from: collection)
+                    } else {
+                        library.add(item.id, to: collection)
+                    }
+                } label: {
+                    Label(
+                        collection.name,
+                        systemImage: collection.contains(item.id) ? "checkmark.circle.fill" : "circle"
+                    )
+                }
+            }
+            Divider()
+            Button {
+                draftCollectionName = ""
+                pendingItemForNewCollection = item.id
+                creatingCollection = true
+            } label: {
+                Label("New collection", systemImage: "folder.badge.plus")
+            }
+        } label: {
+            Label("Collections", systemImage: "folder")
+        }
+
+        if item.resumePosition != nil {
+            Button {
+                library.clearPlaybackPosition(for: item.id)
+            } label: {
+                Label("Forget position", systemImage: "gobackward")
+            }
+        }
+
+        if let source = item.sourceURL, let url = URL(string: source) {
+            Link(destination: url) {
+                Label("Open original", systemImage: "safari")
+            }
+        }
+        Button(role: .destructive) {
+            library.delete(item)
+        } label: {
+            Label("Delete", systemImage: "trash")
+        }
+    }
+
+    private func moveWithinCollection(_ source: IndexSet, _ destination: Int) {
+        guard let selectedCollection else { return }
+        library.moveItems(in: selectedCollection, fromOffsets: source, toOffset: destination)
+    }
+
+    /// The collection's own order is the user's, so searching inside one
+    /// filters it without re-sorting.
+    private var visibleItems: [LibraryItem] {
+        let base = selectedCollection.map { library.items(in: $0) } ?? library.items
         let query = search.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !query.isEmpty else { return library.items }
-        return library.items.filter {
+        guard !query.isEmpty else { return base }
+        return base.filter {
             $0.title.lowercased().contains(query)
                 || ($0.channel?.lowercased().contains(query) ?? false)
         }
@@ -114,7 +291,7 @@ struct LibraryRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            ZStack {
+            ZStack(alignment: .bottom) {
                 if let poster {
                     Image(uiImage: poster)
                         .resizable()
@@ -130,6 +307,15 @@ struct LibraryRow: View {
                         .foregroundStyle(.white.opacity(0.9))
                         .shadow(radius: 2)
                 }
+                // How far in you got, in the place video apps put it.
+                if let watched = item.watchedFraction, watched > 0.01 {
+                    GeometryReader { proxy in
+                        Rectangle()
+                            .fill(.red)
+                            .frame(width: proxy.size.width * watched, height: 3)
+                            .frame(maxHeight: .infinity, alignment: .bottom)
+                    }
+                }
             }
             .frame(width: 96, height: 60)
             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -138,9 +324,17 @@ struct LibraryRow: View {
                 Text(item.title)
                     .font(.subheadline.weight(.medium))
                     .lineLimit(2)
-                Text(item.subtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                HStack(spacing: 6) {
+                    Text(item.subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    if item.hasSubtitles {
+                        Image(systemName: "captions.bubble")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel("Has subtitles")
+                    }
+                }
                 if !item.exists {
                     Label("File missing", systemImage: "exclamationmark.triangle")
                         .font(.caption2)
