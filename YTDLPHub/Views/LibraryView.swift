@@ -3,6 +3,10 @@ import UIKit
 
 struct LibraryView: View {
     @EnvironmentObject private var library: LibraryStore
+    @EnvironmentObject private var settings: AppSettings
+    /// Items with a caption fetch in flight, so the menu entry cannot be
+    /// tapped twice.
+    @State private var fetchingSubtitles: Set<UUID> = []
     @State private var search = ""
     @State private var nowPlaying: LibraryItem?
     @State private var renaming: LibraryItem?
@@ -247,6 +251,21 @@ struct LibraryView: View {
             Label("Collections", systemImage: "folder")
         }
 
+        // Anything downloaded before subtitles existed -- or whose fetch
+        // found none at the time -- would otherwise need downloading again
+        // to get them.
+        if !item.hasSubtitles, let source = item.sourceURL {
+            Button {
+                fetchSubtitles(for: item, source: source)
+            } label: {
+                Label(
+                    fetchingSubtitles.contains(item.id) ? "Getting subtitles…" : "Get subtitles",
+                    systemImage: "captions.bubble"
+                )
+            }
+            .disabled(fetchingSubtitles.contains(item.id))
+        }
+
         if item.resumePosition != nil {
             Button {
                 library.clearPlaybackPosition(for: item.id)
@@ -264,6 +283,22 @@ struct LibraryView: View {
             library.delete(item)
         } label: {
             Label("Delete", systemImage: "trash")
+        }
+    }
+
+    private func fetchSubtitles(for item: LibraryItem, source: String) {
+        guard !fetchingSubtitles.contains(item.id) else { return }
+        fetchingSubtitles.insert(item.id)
+        let stem = URL(fileURLWithPath: item.relativePath).deletingPathExtension().lastPathComponent
+
+        Task {
+            let result = await SubtitleFetcher.fetch(
+                sourceURL: source, stem: stem, language: settings.subtitleLanguage)
+            if let result {
+                library.attachSubtitles(
+                    path: result.relativePath, language: result.language, to: item.id)
+            }
+            fetchingSubtitles.remove(item.id)
         }
     }
 

@@ -14,10 +14,10 @@ struct PlayerView: View {
     @State private var cues: [SubtitleCue] = []
     @State private var currentCue: String?
     @State private var showSubtitles = true
-    @State private var speed: Double = 1
     @State private var observer: Any?
     @State private var resumedFrom: Double?
     @State private var dragOffset: CGFloat = 0
+    @State private var message: String?
 
     var body: some View {
         ZStack {
@@ -38,6 +38,7 @@ struct PlayerView: View {
 
             subtitleLayer
             controlsLayer
+            messageLayer
         }
         .offset(y: dragOffset)
         // Simultaneous, so AVKit still gets its own taps and scrubs. Only
@@ -112,26 +113,25 @@ struct PlayerView: View {
             // AVKit's own volume and routing controls, so the two fought for
             // the same corner.
             HStack(spacing: 16) {
-                if !cues.isEmpty {
-                    Button {
+                // Always rendered. Hiding it when a video has no captions
+                // left nothing to find and no way to tell whether subtitles
+                // were off or simply absent.
+                Button {
+                    if cues.isEmpty {
+                        show(item.hasSubtitles
+                             ? "This video's subtitle file couldn't be read."
+                             : "No subtitles were downloaded for this video. Library → hold the video → Get subtitles.")
+                    } else {
                         showSubtitles.toggle()
-                    } label: {
-                        Image(systemName: showSubtitles ? "captions.bubble.fill" : "captions.bubble")
-                    }
-                    .accessibilityLabel(showSubtitles ? "Hide subtitles" : "Show subtitles")
-                }
-
-                Menu {
-                    Picker("Speed", selection: $speed) {
-                        ForEach(Self.speeds, id: \.self) { value in
-                            Text(Self.label(for: value)).tag(value)
-                        }
+                        show(showSubtitles ? "Subtitles on" : "Subtitles off")
                     }
                 } label: {
-                    Text(Self.label(for: speed))
-                        .font(.subheadline.weight(.semibold).monospacedDigit())
+                    Image(systemName: captionSymbol)
                 }
-                .accessibilityLabel("Playback speed")
+                .opacity(cues.isEmpty ? 0.45 : 1)
+                .accessibilityLabel(cues.isEmpty
+                                    ? "No subtitles available"
+                                    : (showSubtitles ? "Hide subtitles" : "Show subtitles"))
 
                 Button {
                     dismiss()
@@ -152,10 +152,6 @@ struct PlayerView: View {
             if let resumedFrom {
                 resumeNotice(resumedFrom)
             }
-        }
-        .onChange(of: speed) { _, newValue in
-            apply(speed: newValue)
-            settings.playbackSpeed = newValue
         }
     }
 
@@ -186,13 +182,43 @@ struct PlayerView: View {
         }
     }
 
-    // MARK: - Playback
-
-    private static let speeds: [Double] = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3]
-
-    private static func label(for speed: Double) -> String {
-        speed == speed.rounded() ? "\(Int(speed))×" : String(format: "%g×", speed)
+    private var captionSymbol: String {
+        if cues.isEmpty { return "captions.bubble" }
+        return showSubtitles ? "captions.bubble.fill" : "captions.bubble"
     }
+
+    /// A short line over the video. Used for things the player would
+    /// otherwise answer with silence, like a captions button that appears to
+    /// do nothing because the video has none.
+    private func show(_ text: String) {
+        withAnimation { message = text }
+        Task {
+            try? await Task.sleep(for: .seconds(3.5))
+            withAnimation { if message == text { message = nil } }
+        }
+    }
+
+    @ViewBuilder
+    private var messageLayer: some View {
+        if let message {
+            VStack {
+                Text(message)
+                    .font(.footnote.weight(.medium))
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(.black.opacity(0.7), in: Capsule())
+                    .padding(.horizontal, 32)
+                    .padding(.top, 72)
+                Spacer()
+            }
+            .allowsHitTesting(false)
+            .transition(.opacity)
+        }
+    }
+
+    // MARK: - Playback
 
     private func start() {
         guard item.exists else { return }
@@ -200,12 +226,7 @@ struct PlayerView: View {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         try? AVAudioSession.sharedInstance().setActive(true)
 
-        let playerItem = AVPlayerItem(url: item.fileURL)
-        // Keeps speech intelligible well past 2×, where the default algorithm
-        // starts to sound artificial.
-        playerItem.audioTimePitchAlgorithm = .timeDomain
-
-        let player = AVPlayer(playerItem: playerItem)
+        let player = AVPlayer(url: item.fileURL)
         player.allowsExternalPlayback = true
         self.player = player
 
@@ -213,16 +234,13 @@ struct PlayerView: View {
             cues = WebVTT.load(url)
         }
         showSubtitles = settings.subtitlesOnByDefault
-        speed = settings.playbackSpeed
 
         if let target = item.resumeTarget {
             player.seek(to: CMTime(seconds: target, preferredTimescale: 600)) { _ in
-                apply(speed: speed)
                 player.play()
             }
             resumedFrom = target
         } else {
-            apply(speed: speed)
             player.play()
         }
 
@@ -231,15 +249,6 @@ struct PlayerView: View {
             queue: .main
         ) { time in
             tick(seconds: time.seconds)
-        }
-    }
-
-    private func apply(speed: Double) {
-        guard let player else { return }
-        // defaultRate is what play() resumes at; rate only bites while playing.
-        player.defaultRate = Float(speed)
-        if player.timeControlStatus == .playing {
-            player.rate = Float(speed)
         }
     }
 

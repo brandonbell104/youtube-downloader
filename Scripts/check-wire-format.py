@@ -187,9 +187,23 @@ check("abs(previous - seconds) >= 1" in store,
       "otherwise every playback tick rewrites the whole library file")
 
 player = (ROOT / "YTDLPHub/Views/PlayerView.swift").read_text()
-check("2.5, 3" in player, "playback speed goes past 2x")
-check("audioTimePitchAlgorithm" in player,
-      "and keeps speech intelligible there")
+# Subtitles were unfindable: the button only rendered when cues existed, so
+# a video without them showed nothing and explained nothing.
+controls_src = re.search(r"private var controlsLayer.*?\n    \}", player, re.S)
+check(controls_src is not None and "if !cues.isEmpty {" not in controls_src.group(0),
+      "the captions button is always rendered",
+      "hiding it leaves nothing to find and no way to tell off from absent")
+check("No subtitles were downloaded" in player,
+      "and says so when a video has none")
+settings_src = (ROOT / "YTDLPHub/Services/AppSettings.swift").read_text()
+check("Key.subtitlesOnByDefault) as? Bool ?? true" in settings_src,
+      "subtitles start visible when a video has them")
+check("playbackSpeed" not in settings_src and "playbackSpeed" not in player,
+      "the speed control is gone, as asked")
+library_src = (ROOT / "YTDLPHub/Views/LibraryView.swift").read_text()
+check("Get subtitles" in library_src,
+      "subtitles can be fetched for a download that already exists",
+      "otherwise anything downloaded earlier would need downloading again")
 check("clearPlaybackPosition" in player,
       "finishing a video forgets its resume point")
 check("isDismissDrag" in player and "simultaneousGesture" in player,

@@ -35,18 +35,6 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 }
 
-                Section("Playback") {
-                    Picker("Default speed", selection: $settings.playbackSpeed) {
-                        ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0], id: \.self) { value in
-                            Text(value == value.rounded() ? "\(Int(value))×" : String(format: "%g×", value))
-                                .tag(value)
-                        }
-                    }
-                    Text("Carried between videos, and changeable while one plays.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-
                 Section("Subtitles") {
                     Toggle("Download subtitles", isOn: $settings.downloadSubtitles)
                     if settings.downloadSubtitles {
