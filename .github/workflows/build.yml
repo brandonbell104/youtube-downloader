@@ -24,14 +24,18 @@ concurrency:
 
 jobs:
   build:
-    # macOS 26 for the newest Xcode available, currently 26.6 against the
-    # macos-15 image's 26.2.
+    # macos-15, after macos-26 was tried and reverted.
     #
-    # This does NOT clear Apple's ITMS-90725, which wants the iOS 27 SDK from
-    # April 2027: Xcode 27 is not on any GitHub runner yet. The step below
-    # prints the SDK actually used, so whether that has changed is one glance
-    # at a build log rather than a guess or another mail from Apple.
-    runs-on: macos-26
+    # It was adopted to get Xcode 27 for Apple's ITMS-90725, which wants the
+    # iOS 27 SDK from April 2027. That was wrong: the image carries 26.6 at
+    # the latest and no GitHub runner has 27 yet, so the warning stands
+    # either way. What the change did cost was real -- long queues, and a
+    # TestFlight run that waited fifteen minutes for a machine that never
+    # arrived and was cancelled without running a step.
+    #
+    # Revisit when Xcode 27 exists. The step below prints the SDK in use, so
+    # checking is one glance at a build log.
+    runs-on: macos-15
     timeout-minutes: 45
 
     steps:
