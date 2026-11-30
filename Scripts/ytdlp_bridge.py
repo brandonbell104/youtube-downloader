@@ -186,8 +186,20 @@ def download(url: str, format_id: str, destination: str) -> str:
         "consoletitle": False,
         "retries": 3,
         "fragment_retries": 3,
-        "continuedl": True,
+        # No resuming. These transfers cannot survive the app being suspended,
+        # so there is nothing legitimate to resume into -- while a leftover
+        # .part from an abandoned attempt, resumed against a different URL or
+        # a server that ignores the range request, yields a file that is
+        # longer than the video and wrong after the join.
+        "continuedl": False,
     })
+
+    # Same reason: start from nothing rather than trusting what is there.
+    for stale in (destination, destination + ".part"):
+        try:
+            os.remove(stale)
+        except OSError:
+            pass
 
     try:
         with YoutubeDL(options) as ydl:

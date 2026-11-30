@@ -37,8 +37,27 @@ enum MediaMerger {
             throw MergeError.missingTrack("audio")
         }
 
-        let videoDuration = try await videoAsset.load(.duration)
-        let audioDuration = try await audioAsset.load(.duration)
+        // Use the tracks' own ranges, not the assets' durations, and take the
+        // shorter of the two for both.
+        //
+        // A 2.5 hour download came back 5 hours long, the second half a frozen
+        // frame with no sound. That is this calculation: video was inserted
+        // for the asset's full reported duration while audio was clamped to
+        // the shorter of the pair, so any overlong or mis-reported video track
+        // became a silent tail. An asset's duration can exceed what its video
+        // track actually contains -- a mis-written or partially resumed file
+        // reports whatever its header claims -- and inserting that range
+        // stretches the composition to match.
+        //
+        // Clamping both to the common range cannot produce a tail: the output
+        // is as long as the shorter track and every frame of it has audio.
+        let videoRange = try await sourceVideo.load(.timeRange)
+        let audioRange = try await sourceAudio.load(.timeRange)
+        let duration = min(videoRange.duration, audioRange.duration)
+
+        guard duration.isValid, duration.seconds > 0 else {
+            throw MergeError.exportFailed("The downloaded files had no overlapping playable range.")
+        }
 
         guard let videoTrack = composition.addMutableTrack(
             withMediaType: .video,
@@ -47,7 +66,7 @@ enum MediaMerger {
             throw MergeError.missingTrack("video")
         }
         try videoTrack.insertTimeRange(
-            CMTimeRange(start: .zero, duration: videoDuration),
+            CMTimeRange(start: videoRange.start, duration: duration),
             of: sourceVideo,
             at: .zero
         )
@@ -59,10 +78,8 @@ enum MediaMerger {
         ) else {
             throw MergeError.missingTrack("audio")
         }
-        // The two files can differ by a frame or two; clamp to the shorter one
-        // so the export doesn't pad with silence or trailing video.
         try audioTrack.insertTimeRange(
-            CMTimeRange(start: .zero, duration: min(videoDuration, audioDuration)),
+            CMTimeRange(start: audioRange.start, duration: duration),
             of: sourceAudio,
             at: .zero
         )
