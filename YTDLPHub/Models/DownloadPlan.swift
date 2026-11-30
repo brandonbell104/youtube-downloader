@@ -8,6 +8,15 @@ struct DownloadPlan: Codable, Equatable {
     var video: StreamOption?
     var audio: StreamOption?
 
+    /// Set when a video was wanted but none of the offered renditions could
+    /// be played or merged, so this plan quietly became audio only.
+    ///
+    /// Optional rather than a defaulted Bool because plans persisted in
+    /// jobs.json predate this field, and a synthesised Decodable does not
+    /// fall back to a default for a missing key -- it throws, which would
+    /// take the whole job list down on upgrade.
+    var degradedFromVideo: Bool?
+
     var requiresMerge: Bool { progressive == nil && video != nil && audio != nil }
 
     var isAudioOnly: Bool { progressive == nil && video == nil && audio != nil }

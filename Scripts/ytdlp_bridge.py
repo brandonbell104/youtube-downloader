@@ -58,6 +58,12 @@ FORMAT_KEYS = (
     # them means the app fetches an iPhone-client URL with a desktop browser's
     # User-Agent, which googlevideo answers with HTTP 403.
     "http_headers",
+    # YouTube serves dubbed audio as separate formats. Without these, picking
+    # audio by bitrate alone can hand back a language the viewer did not ask
+    # for. yt-dlp marks the original track language_preference 10 and the
+    # default 5.
+    "language",
+    "language_preference",
 )
 
 

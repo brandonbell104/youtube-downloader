@@ -35,9 +35,11 @@ enum StreamSelector {
         }
 
         // Last resort: the video exists but nothing we can play or mux. Take
-        // the best audio so the user gets something rather than an error.
+        // the best audio so the user gets something rather than an error --
+        // but say so, because a silent downgrade to audio looks exactly like
+        // a broken download to whoever asked for a video.
         if let audio = bestAudio(in: streams, strict: true) {
-            return DownloadPlan(audio: audio)
+            return DownloadPlan(audio: audio, degradedFromVideo: true)
         }
 
         return nil
@@ -54,7 +56,7 @@ enum StreamSelector {
     ///   with a video track in it.
     static func bestAudio(in streams: [StreamOption], strict: Bool = false) -> StreamOption? {
         let muxable = streams.filter { $0.kind == .audioOnly && $0.isMuxable }
-        if let best = muxable.max(by: { ($0.bitrate ?? 0) < ($1.bitrate ?? 0) }) {
+        if let best = muxable.max(by: audioOrdering) {
             return best
         }
         guard !strict else { return nil }
@@ -75,7 +77,7 @@ enum StreamSelector {
     static func selectableStreams(_ streams: [StreamOption]) -> [StreamOption] {
         let video = streams.filter { $0.hasVideo && $0.isMuxable }.sorted(by: { videoOrdering($1, $0) })
         let audio = streams.filter { $0.kind == .audioOnly && $0.isMuxable }
-            .sorted { ($0.bitrate ?? 0) > ($1.bitrate ?? 0) }
+            .sorted { audioOrdering($1, $0) }
         return video + audio
     }
 
@@ -93,6 +95,21 @@ enum StreamSelector {
         guard let maxHeight else { return true }
         guard let height = stream.height else { return true }
         return height <= maxHeight
+    }
+
+    /// Language first, then bitrate.
+    ///
+    /// YouTube publishes dubbed audio as separate formats alongside the
+    /// original, and a dub can easily carry the higher bitrate. Ordering by
+    /// bitrate alone therefore picks a language the viewer never asked for,
+    /// which is exactly what happened. yt-dlp ranks the video's own audio at
+    /// 10 and the viewer's default at 5, so that ranking decides first and
+    /// bitrate only separates equals.
+    private static func audioOrdering(_ lhs: StreamOption, _ rhs: StreamOption) -> Bool {
+        let left = lhs.languagePreference ?? 0
+        let right = rhs.languagePreference ?? 0
+        if left != right { return left < right }
+        return (lhs.bitrate ?? 0) < (rhs.bitrate ?? 0)
     }
 
     /// Height first, then frame rate, then bitrate.

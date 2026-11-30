@@ -164,6 +164,41 @@ check(fallback < applies,
       "the built-in User-Agent is only a fallback, set before the overrides")
 
 print()
+print("Format choice matches what AVFoundation and the viewer can actually use:")
+
+for relative in ("Scripts/ytdlp_bridge.py", "Server/ytdlp_hub_server.py"):
+    keys = format_keys(ROOT / relative)
+    check("language_preference" in keys, f"{relative} keeps language_preference",
+          "without it, dubbed audio can outrank the original on bitrate")
+
+option = (ROOT / "YTDLPHub/Models/StreamOption.swift").read_text()
+muxable = re.search(r"var isMuxable: Bool \{(.*?)\n    \}", option, re.S)
+check(muxable is not None, "StreamOption defines isMuxable")
+# A container-only test accepts AV1 in .mp4, which AVFoundation cannot carry
+# through a remux -- the merge then yields a movie with no video track.
+check(muxable is not None and "avc1" in muxable.group(1),
+      "it tests the codec, not just the container",
+      "YouTube ships AV1 in .mp4, so the container alone proves nothing")
+check(muxable is not None and "mp4a" in muxable.group(1),
+      "and requires AAC for audio")
+
+selector = (ROOT / "YTDLPHub/Services/StreamSelector.swift").read_text()
+check("languagePreference" in selector,
+      "audio is chosen by language before bitrate")
+check("degradedFromVideo: true" in selector,
+      "falling back to audio-only is recorded, not silent")
+
+plan = (ROOT / "YTDLPHub/Models/DownloadPlan.swift").read_text()
+# jobs.json holds plans written before this field existed, and a synthesised
+# Decodable throws on a missing key rather than using a default.
+check(re.search(r"var degradedFromVideo: Bool\?", plan) is not None,
+      "that flag is optional, so saved jobs still decode")
+
+job = (ROOT / "YTDLPHub/Models/DownloadJob.swift").read_text()
+check("degradedFromVideo == true" in job,
+      "and the download says so instead of looking broken")
+
+print()
 print("yt-dlp can fetch the bytes itself:")
 
 bridge = (ROOT / "Scripts/ytdlp_bridge.py").read_text()

@@ -105,6 +105,8 @@ struct YTDLPInfo: Decodable {
         /// Headers the media host expects, as yt-dlp computed them for
         /// this format. Carries the User-Agent of the client it used.
         var httpHeaders: [String: String]?
+        var language: String?
+        var languagePreference: Int?
 
         enum CodingKeys: String, CodingKey {
             case url, ext, vcodec, acodec, height, width, fps, tbr, abr, filesize, asr
@@ -113,6 +115,8 @@ struct YTDLPInfo: Decodable {
             case formatNote = "format_note"
             case protocolName = "protocol"
             case httpHeaders = "http_headers"
+            case language
+            case languagePreference = "language_preference"
         }
 
         var hasVideo: Bool { let value = vcodec ?? "none"; return value != "none" && !value.isEmpty }
@@ -155,7 +159,9 @@ struct YTDLPInfo: Decodable {
                 contentLength: filesize ?? filesizeApprox,
                 qualityLabel: formatNote,
                 audioSampleRate: asr,
-                headers: httpHeaders
+                headers: httpHeaders,
+                language: language,
+                languagePreference: languagePreference
             )
         }
     }
