@@ -29,6 +29,10 @@ struct LibraryItem: Codable, Identifiable, Equatable, Hashable {
     var subtitlePath: String?
     /// Language of that subtitle file, for display.
     var subtitleLanguage: String?
+    /// Set when finishing the download had to correct something the user
+    /// would otherwise discover by watching, such as a file that claimed to
+    /// be twice as long as the video.
+    var note: String?
 
     var fileURL: URL { Paths.libraryURL(for: relativePath) }
 

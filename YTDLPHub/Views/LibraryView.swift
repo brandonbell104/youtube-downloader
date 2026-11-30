@@ -335,6 +335,12 @@ struct LibraryRow: View {
                             .accessibilityLabel("Has subtitles")
                     }
                 }
+                if let note = item.note {
+                    Label(note, systemImage: "scissors")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
                 if !item.exists {
                     Label("File missing", systemImage: "exclamationmark.triangle")
                         .font(.caption2)

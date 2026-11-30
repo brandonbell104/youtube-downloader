@@ -181,6 +181,11 @@ final class DownloadCoordinator: ObservableObject {
         let jobID = job.id
         let title = job.record.metadata?.title ?? "Video"
         let folder = Paths.jobFolder(jobID)
+        // What the extractor said the video is. It does not come from the
+        // downloaded bytes, so it survives a file whose own header is wrong.
+        // Read here, with the others, rather than through the weak reference
+        // inside the task.
+        let expected = job.record.metadata?.duration
 
         // Merging a long video takes minutes and dies if iOS suspends the app,
         // exactly like the transfer before it. Held across the whole stage and
@@ -193,23 +198,27 @@ final class DownloadCoordinator: ObservableObject {
             do {
                 let output = Paths.uniqueLibraryURL(preferredName: title, ext: plan.outputExtension)
 
+                var report: MediaMerger.Report?
                 if plan.requiresMerge,
                    let video = plan.video,
                    let audio = plan.audio {
                     let videoFile = folder.appendingPathComponent(DownloadSlot.video.filename(container: video.container))
                     let audioFile = folder.appendingPathComponent(DownloadSlot.audio.filename(container: audio.container))
-                    try await MediaMerger.mux(video: videoFile, audio: audioFile, into: output)
+                    report = try await MediaMerger.mux(
+                        video: videoFile, audio: audioFile, into: output,
+                        expectedDuration: expected)
                 } else if let single = plan.progressive ?? plan.audio {
                     let slot: DownloadSlot = plan.progressive != nil ? .single : .audio
                     let source = folder.appendingPathComponent(slot.filename(container: single.container))
-                    try MediaMerger.move(source, to: output)
+                    report = try await MediaMerger.moveOrTrim(
+                        source, to: output, expectedDuration: expected)
                 } else {
                     throw MergeError.missingTrack("media")
                 }
 
                 try Task.checkCancellation()
                 guard let self, let job else { return }
-                self.complete(job, plan: plan, output: output)
+                self.complete(job, plan: plan, output: output, note: report?.note)
             } catch is CancellationError {
                 return
             } catch {
@@ -220,7 +229,7 @@ final class DownloadCoordinator: ObservableObject {
         }
     }
 
-    private func complete(_ job: DownloadJob, plan: DownloadPlan, output: URL) {
+    private func complete(_ job: DownloadJob, plan: DownloadPlan, output: URL, note: String? = nil) {
         let metadata = job.record.metadata
         let item = LibraryItem(
             title: metadata?.title ?? output.deletingPathExtension().lastPathComponent,
@@ -232,7 +241,8 @@ final class DownloadCoordinator: ObservableObject {
             duration: metadata?.duration,
             fileSize: Paths.fileSize(at: output),
             isAudioOnly: plan.isAudioOnly,
-            qualityLabel: StreamSelector.label(for: plan)
+            qualityLabel: StreamSelector.label(for: plan),
+            note: note
         )
         library.add(item)
 

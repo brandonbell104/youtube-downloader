@@ -287,6 +287,22 @@ check("ScreenWakeLock.shared.acquire" in coordinator
       "and so does merging, which runs after them")
 
 merger = (ROOT / "YTDLPHub/Services/MediaMerger.swift").read_text()
+# Clamping the two tracks to each other does not help when both files claim
+# the same wrong length, which is what a 2.5 hour video arriving as 5 hours
+# turned out to be. The extractor's duration is independent of the bytes.
+check("func resolveDuration" in merger,
+      "an implausible file duration is corrected against the extractor's")
+check("expectedDuration" in merger and merger.count("expectedDuration") >= 3,
+      "both the merge and the single-file path take that duration")
+check("minimumOvershoot" in merger and "tolerance" in merger,
+      "with a tolerance, so a healthy file is never trimmed")
+coordinator_src = (ROOT / "YTDLPHub/Services/DownloadCoordinator.swift").read_text()
+check("expectedDuration: expected" in coordinator_src,
+      "and the coordinator supplies it")
+check("note: note" in coordinator_src,
+      "a correction is recorded rather than applied silently")
+library_view = (ROOT / "YTDLPHub/Views/LibraryView.swift").read_text()
+check("item.note" in library_view, "and shown on the row")
 # Inserting the asset's full duration for video while clamping only audio
 # turned a 2.5 hour download into 5 hours of silent tail.
 check("min(videoRange.duration, audioRange.duration)" in merger,
