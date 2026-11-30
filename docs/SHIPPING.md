@@ -192,6 +192,34 @@ build number comes from the workflow run number, so it always increments.
 
 ---
 
+## When a build fails at signing
+
+The workflow names these in its run summary, so start there. The two that
+have actually happened:
+
+### "Your account has reached the maximum number of certificates"
+
+Signing creates an Apple Distribution certificate whenever it cannot reuse
+one, and Apple caps how many an account may hold. Once full, every build
+fails at the Archive step, usually followed by a second error saying no
+provisioning profile was found — that one is a consequence, not a separate
+problem.
+
+Nothing in this repository can clear it. On any device, including a phone:
+
+1. <https://developer.apple.com/account/resources/certificates/list>
+2. Sign in and look for **Apple Distribution** certificates.
+3. Revoke the older ones. Keep the newest, and keep any used elsewhere.
+4. Run the workflow again.
+
+Revoking only affects signing new builds. Builds already on TestFlight and
+in the App Store keep working.
+
+### "Cloud signing permission error"
+
+The App Store Connect API key needs the **Admin** role. App Manager is not
+enough, and the failure does not say so.
+
 ## Notes
 
 **You're uploading to Apple's servers.** Internal TestFlight builds aren't
