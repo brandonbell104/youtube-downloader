@@ -244,6 +244,25 @@ final class DownloadCoordinator: ObservableObject {
         if settings.saveToPhotos, !plan.isAudioOnly {
             Task { await PhotoLibraryExporter.save(output) }
         }
+
+        fetchSubtitles(for: item, sourceURL: job.record.sourceURL, output: output)
+    }
+
+    /// Captions are fetched after the download is already in the library, so
+    /// a video without them -- or a fetch that fails -- cannot affect a
+    /// download that has otherwise succeeded.
+    private func fetchSubtitles(for item: LibraryItem, sourceURL: String, output: URL) {
+        guard settings.downloadSubtitles else { return }
+        let stem = output.deletingPathExtension().lastPathComponent
+        let language = settings.subtitleLanguage
+        let itemID = item.id
+
+        Task { [weak self] in
+            guard let result = await SubtitleFetcher.fetch(
+                sourceURL: sourceURL, stem: stem, language: language) else { return }
+            self?.library.attachSubtitles(
+                path: result.relativePath, language: result.language, to: itemID)
+        }
     }
 
     private func allSlotsPresent(for job: DownloadJob) -> Bool {

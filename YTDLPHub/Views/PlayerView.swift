@@ -1,12 +1,22 @@
 import AVKit
+import Combine
 import SwiftUI
 
 /// Full-screen playback for a library item, straight off the local file.
 struct PlayerView: View {
     let item: LibraryItem
 
+    @EnvironmentObject private var library: LibraryStore
+    @EnvironmentObject private var settings: AppSettings
     @Environment(\.dismiss) private var dismiss
+
     @State private var player: AVPlayer?
+    @State private var cues: [SubtitleCue] = []
+    @State private var currentCue: String?
+    @State private var showSubtitles = true
+    @State private var speed: Double = 1
+    @State private var observer: Any?
+    @State private var resumedFrom: Double?
 
     var body: some View {
         ZStack {
@@ -25,30 +35,123 @@ struct PlayerView: View {
                 .foregroundStyle(.white)
             }
 
-            VStack {
-                HStack {
-                    Spacer()
-                    Button {
-                        dismiss()
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.title2)
-                            .symbolRenderingMode(.hierarchical)
-                            .foregroundStyle(.white)
-                    }
-                    .padding()
-                }
-                Spacer()
-            }
+            subtitleLayer
+            controlsLayer
         }
         .statusBarHidden()
         .onAppear(perform: start)
-        .onDisappear {
-            player?.pause()
-            player = nil
-            // Hand audio back to whatever was playing before.
-            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        .onDisappear(perform: stop)
+    }
+
+    // MARK: - Overlays
+
+    /// Drawn by the app rather than by AVFoundation, which will not take a
+    /// sidecar .vtt against a local file. Sat above the system controls'
+    /// resting place so it stays readable while they are hidden.
+    @ViewBuilder
+    private var subtitleLayer: some View {
+        if showSubtitles, let currentCue, !currentCue.isEmpty {
+            VStack {
+                Spacer()
+                Text(currentCue)
+                    .font(.system(size: 20, weight: .semibold))
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(.white)
+                    .shadow(color: .black, radius: 3)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 8))
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, 96)
+            }
+            .allowsHitTesting(false)
+            .transition(.opacity)
         }
+    }
+
+    private var controlsLayer: some View {
+        VStack {
+            HStack(spacing: 16) {
+                Spacer()
+
+                if !cues.isEmpty {
+                    Button {
+                        showSubtitles.toggle()
+                    } label: {
+                        Image(systemName: showSubtitles ? "captions.bubble.fill" : "captions.bubble")
+                    }
+                    .accessibilityLabel(showSubtitles ? "Hide subtitles" : "Show subtitles")
+                }
+
+                Menu {
+                    Picker("Speed", selection: $speed) {
+                        ForEach(Self.speeds, id: \.self) { value in
+                            Text(Self.label(for: value)).tag(value)
+                        }
+                    }
+                } label: {
+                    Text(Self.label(for: speed))
+                        .font(.subheadline.weight(.semibold).monospacedDigit())
+                }
+                .accessibilityLabel("Playback speed")
+
+                Button {
+                    dismiss()
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .symbolRenderingMode(.hierarchical)
+                }
+                .accessibilityLabel("Close")
+            }
+            .font(.title2)
+            .foregroundStyle(.white)
+            .padding()
+
+            Spacer()
+
+            if let resumedFrom {
+                resumeNotice(resumedFrom)
+            }
+        }
+        .onChange(of: speed) { _, newValue in
+            apply(speed: newValue)
+            settings.playbackSpeed = newValue
+        }
+    }
+
+    /// Says where playback picked up, and offers to go back to the start --
+    /// resuming silently is disorienting when it is not what you wanted.
+    private func resumeNotice(_ seconds: Double) -> some View {
+        HStack(spacing: 12) {
+            Text("Resumed at \(Formatters.duration(seconds: seconds))")
+            Button("Start over") {
+                player?.seek(to: .zero)
+                library.clearPlaybackPosition(for: item.id)
+                withAnimation { resumedFrom = nil }
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+        }
+        .font(.footnote)
+        .foregroundStyle(.white)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(.black.opacity(0.6), in: Capsule())
+        .padding(.bottom, 140)
+        .transition(.move(edge: .bottom).combined(with: .opacity))
+        .task {
+            // Long enough to notice, short enough not to sit over the video.
+            try? await Task.sleep(for: .seconds(6))
+            withAnimation { resumedFrom = nil }
+        }
+    }
+
+    // MARK: - Playback
+
+    private static let speeds: [Double] = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3]
+
+    private static func label(for speed: Double) -> String {
+        speed == speed.rounded() ? "\(Int(speed))×" : String(format: "%g×", speed)
     }
 
     private func start() {
@@ -57,9 +160,75 @@ struct PlayerView: View {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         try? AVAudioSession.sharedInstance().setActive(true)
 
-        let player = AVPlayer(url: item.fileURL)
+        let playerItem = AVPlayerItem(url: item.fileURL)
+        // Keeps speech intelligible well past 2×, where the default algorithm
+        // starts to sound artificial.
+        playerItem.audioTimePitchAlgorithm = .timeDomain
+
+        let player = AVPlayer(playerItem: playerItem)
         player.allowsExternalPlayback = true
         self.player = player
-        player.play()
+
+        if item.hasSubtitles, let url = item.subtitleURL {
+            cues = WebVTT.load(url)
+        }
+        showSubtitles = settings.subtitlesOnByDefault
+        speed = settings.playbackSpeed
+
+        if let target = item.resumeTarget {
+            player.seek(to: CMTime(seconds: target, preferredTimescale: 600)) { _ in
+                apply(speed: speed)
+                player.play()
+            }
+            resumedFrom = target
+        } else {
+            apply(speed: speed)
+            player.play()
+        }
+
+        observer = player.addPeriodicTimeObserver(
+            forInterval: CMTime(seconds: 0.25, preferredTimescale: 600),
+            queue: .main
+        ) { time in
+            tick(seconds: time.seconds)
+        }
+    }
+
+    private func apply(speed: Double) {
+        guard let player else { return }
+        // defaultRate is what play() resumes at; rate only bites while playing.
+        player.defaultRate = Float(speed)
+        if player.timeControlStatus == .playing {
+            player.rate = Float(speed)
+        }
+    }
+
+    private func tick(seconds: Double) {
+        guard seconds.isFinite else { return }
+
+        if showSubtitles || !cues.isEmpty {
+            let match = cues.first { $0.covers(seconds) }?.text
+            if match != currentCue { currentCue = match }
+        }
+
+        // Near the end there is nothing worth resuming into, so the position
+        // is forgotten rather than parking the next play on the credits.
+        if let duration = item.duration, duration > 0, seconds >= duration - 15 {
+            library.clearPlaybackPosition(for: item.id)
+        } else {
+            library.updatePlaybackPosition(seconds, for: item.id)
+        }
+    }
+
+    private func stop() {
+        if let observer { player?.removeTimeObserver(observer) }
+        observer = nil
+        if let current = player?.currentTime().seconds, current.isFinite {
+            tick(seconds: current)
+        }
+        player?.pause()
+        player = nil
+        // Hand audio back to whatever was playing before.
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 }

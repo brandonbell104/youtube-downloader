@@ -52,6 +52,17 @@ typedef NS_ERROR_ENUM(YTDLPBridgeErrorDomain, YTDLPBridgeErrorCode) {
                               destination:(NSString *)destination
                                     error:(NSError **)error;
 
+/// Runs `ytdlp_bridge.subtitles(...)`, saving one WebVTT track beside the
+/// video. `destinationStem` carries no extension: yt-dlp appends the language
+/// and format, and the result says where the file actually landed.
+///
+/// A video with no captions is not a failure; the JSON then carries a null
+/// `subtitles` and the caller carries on without them.
+- (nullable NSString *)subtitlesJSONForURL:(NSString *)url
+                           destinationStem:(NSString *)destinationStem
+                                  language:(NSString *)language
+                                     error:(NSError **)error;
+
 /// Asks an in-flight download to stop, by writing the sentinel the Python side
 /// checks on each progress callback. Safe to call from any thread.
 - (void)requestCancelOfDownloadTo:(NSString *)destination;

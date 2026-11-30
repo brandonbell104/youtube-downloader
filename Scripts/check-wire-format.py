@@ -164,6 +164,42 @@ check(fallback < applies,
       "the built-in User-Agent is only a fallback, set before the overrides")
 
 print()
+print("Library additions keep older saved data readable:")
+
+item = (ROOT / "YTDLPHub/Models/LibraryItem.swift").read_text()
+# library.json holds entries written before these fields existed, and a
+# synthesised Decodable throws on a missing key rather than defaulting.
+for field in ("resumePosition", "lastPlayedAt", "subtitlePath", "subtitleLanguage"):
+    check(re.search(rf"var {field}: \w+\?", item) is not None,
+          f"LibraryItem.{field} is optional",
+          "a non-optional would fail to decode an existing library")
+
+collection = (ROOT / "YTDLPHub/Models/LibraryCollection.swift").read_text()
+check("struct LibraryCollection" in collection,
+      "the collection type is not called Collection",
+      "that name is Swift's own protocol and shadowing it breaks generics")
+
+store = (ROOT / "YTDLPHub/Services/LibraryStore.swift").read_text()
+check("private func forget(" in store and store.count("forget(") >= 3,
+      "deleting an item removes it from every collection")
+check("abs(previous - seconds) >= 1" in store,
+      "the resume point is only written when it moves",
+      "otherwise every playback tick rewrites the whole library file")
+
+player = (ROOT / "YTDLPHub/Views/PlayerView.swift").read_text()
+check("2.5, 3" in player, "playback speed goes past 2x")
+check("audioTimePitchAlgorithm" in player,
+      "and keeps speech intelligible there")
+check("clearPlaybackPosition" in player,
+      "finishing a video forgets its resume point")
+
+coordinator_text = (ROOT / "YTDLPHub/Services/DownloadCoordinator.swift").read_text()
+# Captions are a nice-to-have; a video without them must not disturb a
+# download that already succeeded.
+check(coordinator_text.index("library.add(item)") < coordinator_text.index("fetchSubtitles("),
+      "subtitles are fetched after the download is in the library")
+
+print()
 print("Format choice matches what AVFoundation and the viewer can actually use:")
 
 for relative in ("Scripts/ytdlp_bridge.py", "Server/ytdlp_hub_server.py"):

@@ -92,6 +92,15 @@ static NSString *const kPackagesFolder = @"python-packages";
     return [self callFunction:"download" withArguments:@[url, formatID, destination] error:error];
 }
 
+- (nullable NSString *)subtitlesJSONForURL:(NSString *)url
+                           destinationStem:(NSString *)destinationStem
+                                  language:(NSString *)language
+                                     error:(NSError **)error {
+    return [self callFunction:"subtitles"
+                withArguments:@[url, destinationStem, language]
+                        error:error];
+}
+
 - (void)requestCancelOfDownloadTo:(NSString *)destination {
     // Deliberately not routed through the queue: a download holds it for the
     // whole transfer, so a queued cancel would arrive only once the thing it

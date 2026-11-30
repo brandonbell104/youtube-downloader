@@ -223,6 +223,73 @@ def download(url: str, format_id: str, destination: str) -> str:
     return json.dumps({"path": destination, "bytes": os.path.getsize(destination)})
 
 
+def subtitles(url: str, destination_stem: str, language: str = "en") -> str:
+    """Fetch one subtitle track as WebVTT, returning where it landed.
+
+    yt-dlp already knows how to find both human and automatic captions and how
+    to ask for them in a sane format, so this hands it the whole job rather
+    than reimplementing the caption endpoints.
+
+    `destination_stem` is a path with no extension; yt-dlp appends the language
+    and format itself, so the actual filename is discovered afterwards rather
+    than assumed.
+
+    Missing subtitles are not an error. Plenty of videos have none, and that
+    should leave the download alone rather than failing it.
+    """
+    _prepare_certificates()
+
+    try:
+        from yt_dlp import YoutubeDL
+    except Exception as exc:  # noqa: BLE001
+        return json.dumps({"error": "The bundled yt-dlp could not be loaded: %s" % exc})
+
+    folder = os.path.dirname(destination_stem)
+    stem = os.path.basename(destination_stem)
+
+    options = _options()
+    options.update({
+        "skip_download": True,
+        "writesubtitles": True,
+        # Most YouTube videos have only automatic captions, and for the
+        # purpose of reading along they are what people actually want.
+        "writeautomaticsub": True,
+        "subtitleslangs": [language, language + ".*"],
+        "subtitlesformat": "vtt",
+        "outtmpl": destination_stem + ".%(ext)s",
+        "noprogress": True,
+        "postprocessors": [],
+    })
+
+    before = set(os.listdir(folder)) if os.path.isdir(folder) else set()
+
+    try:
+        with YoutubeDL(options) as ydl:
+            ydl.download([url])
+    except Exception as exc:  # noqa: BLE001
+        message = str(exc)
+        if message.startswith("ERROR: "):
+            message = message[len("ERROR: "):]
+        return json.dumps({"error": message})
+
+    after = set(os.listdir(folder)) if os.path.isdir(folder) else set()
+    written = sorted(
+        name for name in (after - before)
+        if name.startswith(stem) and name.endswith(".vtt")
+    )
+    if not written:
+        return json.dumps({"subtitles": None})
+
+    name = written[0]
+    # "<stem>.<lang>.vtt" -- recover the language yt-dlp actually gave us,
+    # which may be a regional variant of the one asked for.
+    middle = name[len(stem):-len(".vtt")].strip(".")
+    return json.dumps({
+        "subtitles": os.path.join(folder, name),
+        "language": middle or language,
+    })
+
+
 def version() -> str:
     """Return the bundled yt-dlp version, as JSON.
 

@@ -44,6 +44,7 @@ enum Paths {
 
     static var jobsFile: URL { applicationSupport.appendingPathComponent("jobs.json") }
     static var libraryFile: URL { applicationSupport.appendingPathComponent("library.json") }
+    static var collectionsFile: URL { applicationSupport.appendingPathComponent("collections.json") }
 
     /// Resolves a library-relative filename to a full URL.
     static func libraryURL(for relativePath: String) -> URL {

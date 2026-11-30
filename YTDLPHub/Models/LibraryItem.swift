@@ -17,6 +17,19 @@ struct LibraryItem: Codable, Identifiable, Equatable, Hashable {
     var isAudioOnly: Bool = false
     var qualityLabel: String?
 
+    // Everything below is optional rather than defaulted: a synthesised
+    // Decodable throws on a missing key, and library.json holds entries
+    // written before these existed.
+
+    /// Seconds into the video where playback last stopped, so it can be
+    /// picked up again. Cleared once the end is reached.
+    var resumePosition: Double?
+    var lastPlayedAt: Date?
+    /// Subtitle file saved beside the video, relative to `Paths.library`.
+    var subtitlePath: String?
+    /// Language of that subtitle file, for display.
+    var subtitleLanguage: String?
+
     var fileURL: URL { Paths.libraryURL(for: relativePath) }
 
     var exists: Bool { FileManager.default.fileExists(atPath: fileURL.path) }
@@ -27,6 +40,29 @@ struct LibraryItem: Codable, Identifiable, Equatable, Hashable {
     }
 
     var formattedSize: String? { Formatters.bytes(fileSize) }
+
+    var subtitleURL: URL? {
+        subtitlePath.map { Paths.libraryURL(for: $0) }
+    }
+
+    var hasSubtitles: Bool {
+        guard let url = subtitleURL else { return false }
+        return FileManager.default.fileExists(atPath: url.path)
+    }
+
+    /// Where to start playing. Ignores a position at the very start or within
+    /// the last half minute, where resuming is more annoying than helpful.
+    var resumeTarget: Double? {
+        guard let resumePosition, resumePosition > 10 else { return nil }
+        guard let duration, duration > 0 else { return resumePosition }
+        guard resumePosition < duration - 30 else { return nil }
+        return resumePosition
+    }
+
+    var watchedFraction: Double? {
+        guard let duration, duration > 0, let resumePosition else { return nil }
+        return min(max(resumePosition / duration, 0), 1)
+    }
 
     var subtitle: String {
         let parts = [channel, qualityLabel, formattedDuration, formattedSize].compactMap { $0 }
