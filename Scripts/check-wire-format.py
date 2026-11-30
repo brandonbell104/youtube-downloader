@@ -201,6 +201,13 @@ check("Key.subtitlesOnByDefault) as? Bool ?? true" in settings_src,
 check("playbackSpeed" not in settings_src and "playbackSpeed" not in player,
       "the speed control is gone, as asked")
 library_src = (ROOT / "YTDLPHub/Views/LibraryView.swift").read_text()
+# The doubled-duration file is gigabytes and cannot be sent anywhere; its
+# timing data is a few lines of text.
+diagnostics = (ROOT / "YTDLPHub/Services/MediaDiagnostics.swift").read_text()
+check("formatDescriptions" in diagnostics and "timeRange" in diagnostics,
+      "file diagnostics report the timing a duration bug lives in")
+check("Copy file diagnostics" in library_src,
+      "and the library can put them on the clipboard")
 check("Get subtitles" in library_src,
       "subtitles can be fetched for a download that already exists",
       "otherwise anything downloaded earlier would need downloading again")

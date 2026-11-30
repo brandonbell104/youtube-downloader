@@ -7,6 +7,7 @@ struct LibraryView: View {
     /// Items with a caption fetch in flight, so the menu entry cannot be
     /// tapped twice.
     @State private var fetchingSubtitles: Set<UUID> = []
+    @State private var copiedDiagnostics = false
     @State private var search = ""
     @State private var nowPlaying: LibraryItem?
     @State private var renaming: LibraryItem?
@@ -53,6 +54,11 @@ struct LibraryView: View {
             }
             .fullScreenCover(item: $nowPlaying) { item in
                 PlayerView(item: item)
+            }
+            .alert("Copied", isPresented: $copiedDiagnostics) {
+                Button("OK", role: .cancel) { }
+            } message: {
+                Text("The file's timing details are on the clipboard. Paste them into the conversation.")
             }
             .alert("Rename", isPresented: Binding(
                 get: { renaming != nil },
@@ -278,6 +284,19 @@ struct LibraryView: View {
             Link(destination: url) {
                 Label("Open original", systemImage: "safari")
             }
+        }
+
+        // A file whose length is wrong cannot be sent anywhere -- it is
+        // gigabytes -- but what AVFoundation reads out of it is a few lines
+        // of text. No part of the video's content is included.
+        Button {
+            Task {
+                let report = await MediaDiagnostics.report(for: item)
+                UIPasteboard.general.string = report
+                copiedDiagnostics = true
+            }
+        } label: {
+            Label("Copy file diagnostics", systemImage: "doc.on.clipboard")
         }
         Button(role: .destructive) {
             library.delete(item)

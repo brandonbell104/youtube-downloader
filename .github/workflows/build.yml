@@ -176,6 +176,17 @@ jobs:
           # Without this key the build uploads and processes fine, then sits in
           # App Store Connect behind a Missing Compliance flag and is never
           # released to testers until someone answers the question by hand.
+          # Without these the downloads exist but are invisible in the Files
+          # app, which looks exactly like the app not saving anything.
+          for key in UIFileSharingEnabled LSSupportsOpeningDocumentsInPlace; do
+            if [ "$(plutil -extract "$key" raw "$app/Info.plist" 2>/dev/null)" = "true" ]; then
+              echo "  ok       Info.plist declares $key"
+            else
+              echo "::error::Info.plist does not set $key; downloads will not appear in the Files app"
+              missing=1
+            fi
+          done
+
           if [ "$(plutil -extract ITSAppUsesNonExemptEncryption raw "$app/Info.plist" 2>/dev/null)" = "false" ]; then
             echo "  ok       export compliance answered in Info.plist"
           else
