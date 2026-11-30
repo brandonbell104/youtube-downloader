@@ -225,9 +225,32 @@ check(stream_literal is not None and "sourceURL" not in stream_literal.group(1),
 downloader = (ROOT / "YTDLPHub/Services/BackgroundDownloader.swift").read_text()
 check("let source = stream.sourceURL" in downloader,
       "the downloader routes to yt-dlp only for tagged streams")
-# An idle timer left on unconditionally would stop the phone ever sleeping.
-check("isIdleTimerDisabled = !embeddedTransfers.isEmpty" in downloader,
-      "the screen is held awake only while a transfer runs")
+# The screen has to stay awake for the merge as well as the transfer: a
+# lock released when the last byte lands lets the phone sleep during
+# finalizing and loses the whole download at the last step.
+wake = (ROOT / "YTDLPHub/Services/ScreenWakeLock.swift").read_text()
+check("isIdleTimerDisabled = !holders.isEmpty" in wake,
+      "the screen is awake exactly while something holds the lock",
+      "an unconditional idle timer would stop the phone ever sleeping")
+check("ScreenWakeLock.shared.acquire" in downloader,
+      "transfers hold the wake lock")
+coordinator = (ROOT / "YTDLPHub/Services/DownloadCoordinator.swift").read_text()
+check("ScreenWakeLock.shared.acquire" in coordinator
+      and "ScreenWakeLock.shared.release" in coordinator,
+      "and so does merging, which runs after them")
+
+merger = (ROOT / "YTDLPHub/Services/MediaMerger.swift").read_text()
+# Inserting the asset's full duration for video while clamping only audio
+# turned a 2.5 hour download into 5 hours of silent tail.
+check("min(videoRange.duration, audioRange.duration)" in merger,
+      "the merge clamps both tracks to their common range")
+check(merger.count("duration: duration") == 2,
+      "and inserts that same range for each",
+      "a longer video range is what produced the silent second half")
+
+check('"continuedl": False' in bridge,
+      "downloads never resume a leftover .part",
+      "resuming one against a different URL yields a file longer than the video")
 check("requestCancelOfDownload(to:" in downloader,
       "cancelling a job cancels its yt-dlp transfer")
 

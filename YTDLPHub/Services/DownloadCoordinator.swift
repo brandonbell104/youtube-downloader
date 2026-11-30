@@ -182,7 +182,14 @@ final class DownloadCoordinator: ObservableObject {
         let title = job.record.metadata?.title ?? "Video"
         let folder = Paths.jobFolder(jobID)
 
+        // Merging a long video takes minutes and dies if iOS suspends the app,
+        // exactly like the transfer before it. Held across the whole stage and
+        // released however it ends.
+        let wakeToken = "merge-\(jobID.uuidString)"
+        ScreenWakeLock.shared.acquire(wakeToken)
+
         finalizeTasks[jobID] = Task { [weak self, weak job] in
+            defer { ScreenWakeLock.shared.release(wakeToken) }
             do {
                 let output = Paths.uniqueLibraryURL(preferredName: title, ext: plan.outputExtension)
 

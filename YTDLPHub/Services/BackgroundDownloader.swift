@@ -248,10 +248,19 @@ final class BackgroundDownloader: NSObject {
     }
 
     /// A yt-dlp transfer dies if iOS suspends the app, so the screen is held
-    /// awake for exactly as long as one is running -- and no longer.
+    /// awake while one runs. The merge that follows needs the same protection,
+    /// so the lock is shared and counted rather than owned here -- releasing
+    /// it when the last transfer ends is what let the phone sleep during
+    /// finalizing and lose the whole download.
     private func updateIdleTimer() {
-        UIApplication.shared.isIdleTimerDisabled = !embeddedTransfers.isEmpty
+        if embeddedTransfers.isEmpty {
+            ScreenWakeLock.shared.release(Self.wakeToken)
+        } else {
+            ScreenWakeLock.shared.acquire(Self.wakeToken)
+        }
     }
+
+    private static let wakeToken = "transfers"
 
     /// The bit of state that rides along with a task.
     struct Ticket {
