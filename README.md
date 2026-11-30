@@ -172,6 +172,20 @@ imports and instantiates `YoutubeDL` against the tree it just vendored, and
 CI repeats that check so a cache hit cannot skip it. Note that importing is
 not sufficient — construction reaches strictly more code.
 
+**Never trust a container's stated duration.** A downloaded video track can
+declare a length its own samples do not add up to. One real file held
+21,774 frames at 30fps — 725 seconds — followed by a single final sample
+declared to last another 725 seconds, doubling the track. Played back, the
+second half is that last frame frozen on screen.
+
+Asked to insert a range longer than a track's content, AVFoundation fills
+the gap by stretching the final sample, so trusting the stated duration
+turns a bad header into a bad file. `MediaMerger` therefore takes the
+shorter of the two tracks' ranges and gives both the same one, and clamps
+that against the duration the extractor reported, which is the only figure
+that does not come from the bytes. `MediaDiagnostics` prints the stated
+duration beside the real one for exactly this comparison.
+
 **A media URL is tied to the client that asked for it.** YouTube issues the
 URL against the client identity used for extraction, so fetching an
 iPhone-client URL with a desktop browser's `User-Agent` is answered with HTTP

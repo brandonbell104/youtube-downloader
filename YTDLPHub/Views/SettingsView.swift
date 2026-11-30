@@ -108,10 +108,15 @@ struct SettingsView: View {
                 } header: {
                     Text("Storage")
                 } footer: {
-                    Text("Files live in the app's Documents folder and are visible in the Files app under \"YTDLP Hub\". Deleting the app deletes them.")
+                    Text("Downloads are in the Files app: Browse → On My iPhone → YTDLP Hub → Library. Not in Photos unless \"Also save videos to Photos\" is on. Deleting the app deletes them.")
                 }
 
                 Section {
+                    // Twice now a bug has been investigated against a build
+                    // that predated its fix. The build number is the fastest
+                    // way to rule that out.
+                    LabeledContent("Version", value: Self.versionString)
+
                     Text("Downloading from YouTube is against YouTube's Terms of Service unless the video offers a download button or you own the content. Use this for videos you have the right to keep.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
@@ -174,6 +179,14 @@ struct SettingsView: View {
                 serverStatus = .failed(error.localizedDescription)
             }
         }
+    }
+
+    /// Marketing version and build, e.g. "1.0 (14)".
+    private static var versionString: String {
+        let info = Bundle.main.infoDictionary
+        let short = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        return "\(short) (\(build))"
     }
 
     private struct Health: Decodable {

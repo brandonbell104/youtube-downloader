@@ -208,6 +208,10 @@ check("formatDescriptions" in diagnostics and "timeRange" in diagnostics,
       "file diagnostics report the timing a duration bug lives in")
 check("Copy file diagnostics" in library_src,
       "and the library can put them on the clipboard")
+settings_view = (ROOT / "YTDLPHub/Views/SettingsView.swift").read_text()
+# Two bugs have now been investigated against a build predating their fix.
+check("CFBundleVersion" in settings_view,
+      "Settings shows the build number")
 check("Get subtitles" in library_src,
       "subtitles can be fetched for a download that already exists",
       "otherwise anything downloaded earlier would need downloading again")
