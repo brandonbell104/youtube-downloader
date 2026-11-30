@@ -32,13 +32,13 @@ on:
 
 jobs:
   testflight:
-    # macOS 26, because Xcode 27 is what carries the iOS 27 SDK and it does
-    # not exist on the macos-15 image. Apple's ITMS-90725 warns that uploads
-    # must use that SDK from April 2027.
+    # macOS 26 for the newest Xcode available, currently 26.6 against the
+    # macos-15 image's 26.2.
     #
-    # If this label is ever unavailable the job will sit queued rather than
-    # fail; revert to macos-15 and the only consequence is the warning coming
-    # back.
+    # This does NOT clear Apple's ITMS-90725, which wants the iOS 27 SDK from
+    # April 2027: Xcode 27 is not on any GitHub runner yet. The step below
+    # prints the SDK actually used, so whether that has changed is one glance
+    # at a build log rather than a guess or another mail from Apple.
     runs-on: macos-26
     timeout-minutes: 60
 

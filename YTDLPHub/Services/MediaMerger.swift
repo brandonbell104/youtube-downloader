@@ -173,7 +173,7 @@ enum MediaMerger {
         let range = CMTimeRange(
             start: .zero,
             duration: CMTime(seconds: resolved.duration, preferredTimescale: 600))
-        try composition.insertTimeRange(range, of: asset, at: .zero)
+        try await composition.insertTimeRange(range, of: asset, at: .zero)
 
         try? FileManager.default.removeItem(at: destination)
         try await export(composition, to: destination)
