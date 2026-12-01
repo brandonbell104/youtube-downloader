@@ -20,6 +20,7 @@ struct PlayerView: View {
     @State private var message: String?
     @State private var controlsVisible = true
     @State private var hideControls: Task<Void, Never>?
+    @State private var hasPlayed = false
 
     var body: some View {
         ZStack {
@@ -68,10 +69,7 @@ struct PlayerView: View {
                 }
         )
         .statusBarHidden()
-        .onAppear {
-            start()
-            scheduleHide()
-        }
+        .onAppear(perform: start)
         .onDisappear {
             hideControls?.cancel()
             stop()
@@ -85,12 +83,20 @@ struct PlayerView: View {
     }
 
     /// Fades the overlay out after a few idle seconds, the way the system's
-    /// controls behave. Any new tap cancels the pending hide first, so the
-    /// timer never fires against controls the viewer just asked for.
+    /// controls behave.
+    ///
+    /// AVKit does not publish whether its own controls are showing, so this
+    /// mirrors them rather than following them: both toggle on the same tap,
+    /// which keeps them together -- but only if they start together. They did
+    /// not. This timer used to start when the view appeared while AVKit's
+    /// starts when playback does, and a resume seek puts those seconds apart.
+    /// Once apart, every tap flips both and they stay apart, which is why a
+    /// stray extra tap appeared to fix it. It is now armed from the first
+    /// frame actually played.
     private func scheduleHide() {
         hideControls?.cancel()
         hideControls = Task {
-            try? await Task.sleep(for: .seconds(4))
+            try? await Task.sleep(for: .seconds(3))
             guard !Task.isCancelled else { return }
             controlsVisible = false
         }
@@ -121,7 +127,11 @@ struct PlayerView: View {
                     .padding(.vertical, 6)
                     .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 8))
                     .padding(.horizontal, 24)
-                    .padding(.bottom, 96)
+                    // Lifted clear of the transport bar while it is showing,
+                    // and dropped back down to the bottom the moment it goes,
+                    // rather than holding a gap for something not there.
+                    .padding(.bottom, controlsVisible ? 96 : 24)
+                    .animation(.easeInOut(duration: 0.25), value: controlsVisible)
             }
             .allowsHitTesting(false)
             .transition(.opacity)
@@ -138,13 +148,12 @@ struct PlayerView: View {
                 .padding(.top, 8)
                 .allowsHitTesting(false)
 
-            // Centred, because both top corners are taken. These started
-            // top-right over AVKit's volume control, moved to the leading
-            // edge, and landed on its AirPlay button instead. AVKit puts its
-            // controls in the corners and leaves the middle empty, so that is
-            // where these go.
+            // Beside AVKit's AirPlay button, at the same height. That
+            // button sits roughly 8-50pt in from the leading edge, so this
+            // starts past it rather than on it -- the collision that moved
+            // this control twice already.
             HStack(spacing: 20) {
-                Spacer()
+                Spacer().frame(width: 64)
                 // Always rendered. Hiding it when a video has no captions
                 // left nothing to find and no way to tell whether subtitles
                 // were off or simply absent.
@@ -284,6 +293,11 @@ struct PlayerView: View {
 
     private func tick(seconds: Double) {
         guard seconds.isFinite else { return }
+
+        if !hasPlayed, player?.timeControlStatus == .playing {
+            hasPlayed = true
+            scheduleHide()
+        }
 
         if showSubtitles || !cues.isEmpty {
             let match = cues.first { $0.covers(seconds) }?.text
