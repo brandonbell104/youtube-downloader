@@ -220,6 +220,9 @@ check("_pick_subtitle_track" in bridge_src and '"available"' in bridge_src,
       "and reports which languages the video does offer")
 check("watchedFraction" in library_src and ".red" in library_src,
       "the library row shows how far through a video you are")
+check("max(8, proxy.size.width * watched)" in library_src,
+      "with a floor so barely-started reads as started",
+      "a couple of pixels of red is indistinguishable from none")
 check("Get subtitles" in library_src,
       "subtitles can be fetched for a download that already exists",
       "otherwise anything downloaded earlier would need downloading again")
@@ -350,6 +353,11 @@ check("xmark.circle" not in player_src,
       "swiping down is the way out")
 check("controlsVisible" in player_src and "scheduleHide" in player_src,
       "and its caption button hides with the other controls")
+check("hasPlayed" in player_src and "timeControlStatus == .playing" in player_src,
+      "the hide timer starts when playback does, as AVKit's own does",
+      "starting it on appear desynced the two for the whole session")
+check("controlsVisible ? 96 : 24" in player_src,
+      "subtitles drop to the bottom when the transport bar is hidden")
 # Inserting the asset's full duration for video while clamping only audio
 # turned a 2.5 hour download into 5 hours of silent tail.
 check("min(videoRange.duration, audioRange.duration)" in merger,

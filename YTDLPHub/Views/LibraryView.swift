@@ -409,15 +409,19 @@ struct LibraryRow: View {
                 // How far in you got, in the place and shape video apps put
                 // it: a dim full-width track with a red bar over it, so the
                 // remaining portion reads as remaining rather than absent.
-                if let watched = item.watchedFraction, watched > 0.005 {
+                if let watched = item.watchedFraction, watched > 0.001 {
                     GeometryReader { proxy in
                         ZStack(alignment: .leading) {
                             Rectangle()
                                 .fill(.black.opacity(0.45))
                                 .frame(height: 4)
+                            // A floor on the width, not on the fraction: a
+                            // video a minute into two hours is a couple of
+                            // pixels of red and reads as none at all, when
+                            // the whole point is to show it has been started.
                             Rectangle()
                                 .fill(.red)
-                                .frame(width: max(2, proxy.size.width * watched), height: 4)
+                                .frame(width: max(8, proxy.size.width * watched), height: 4)
                         }
                         .frame(maxHeight: .infinity, alignment: .bottom)
                     }
