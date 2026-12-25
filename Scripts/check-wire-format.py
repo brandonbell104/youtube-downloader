@@ -309,6 +309,13 @@ check(stream_literal is not None and "sourceURL" not in stream_literal.group(1),
 downloader = (ROOT / "YTDLPHub/Services/BackgroundDownloader.swift").read_text()
 check("let source = stream.sourceURL" in downloader,
       "the downloader routes to yt-dlp only for tagged streams")
+# Downloading runs its own extraction, so a format id captured at resolve
+# time may not be in that set; a bare id then fails outright.
+check("stream.formatSelector" in downloader,
+      "and asks for a format by description, not a bare id")
+check("bestvideo[vcodec^=avc1][ext=mp4]" in option
+      and "bestaudio[ext=m4a]" in option,
+      "whose fallbacks keep the codecs the merge needs")
 # The screen has to stay awake for the merge as well as the transfer: a
 # lock released when the last byte lands lets the phone sleep during
 # finalizing and loses the whole download at the last step.

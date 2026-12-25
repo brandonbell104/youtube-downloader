@@ -133,7 +133,7 @@ def resolve(url: str) -> str:
     return json.dumps(payload)
 
 
-def download(url: str, format_id: str, destination: str) -> str:
+def download(url: str, format_selector: str, destination: str) -> str:
     """Fetch one format to `destination`, using yt-dlp's own downloader.
 
     The app normally resolves with yt-dlp and transfers with a background
@@ -172,7 +172,11 @@ def download(url: str, format_id: str, destination: str) -> str:
     options = _options()
     options.update({
         "skip_download": False,
-        "format": format_id,
+        # A selector, not a bare id. This call runs its own extraction, so an
+        # id captured when the video was resolved may no longer be in the
+        # format set; the selector carries fallbacks that keep the codec and
+        # container the merge depends on.
+        "format": format_selector,
         "outtmpl": destination,
         "overwrites": True,
         # No merging, no remuxing, no thumbnails: just the one file.

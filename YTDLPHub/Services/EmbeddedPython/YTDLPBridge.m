@@ -83,13 +83,13 @@ static NSString *const kPackagesFolder = @"python-packages";
 }
 
 - (nullable NSString *)downloadJSONForURL:(NSString *)url
-                                 formatID:(NSString *)formatID
+                                   format:(NSString *)format
                               destination:(NSString *)destination
                                     error:(NSError **)error {
     // Any sentinel left behind by a previous cancelled attempt would stop this
     // one before it starts.
     [[NSFileManager defaultManager] removeItemAtPath:[self cancelMarkerFor:destination] error:NULL];
-    return [self callFunction:"download" withArguments:@[url, formatID, destination] error:error];
+    return [self callFunction:"download" withArguments:@[url, format, destination] error:error];
 }
 
 - (nullable NSString *)subtitlesJSONForURL:(NSString *)url

@@ -161,13 +161,13 @@ final class BackgroundDownloader: NSObject {
         updateIdleTimer()
         startProgressPolling(jobID: jobID, slot: slot, destination: destination, expected: stream.contentLength)
 
-        let formatID = stream.id
+        let format = stream.formatSelector
         Thread.detachNewThread { [weak self] in
             var json: String?
             var thrown: Error?
             do {
                 json = try YTDLPBridge.shared.downloadJSON(
-                    forURL: sourceURL, formatID: formatID, destination: destination.path)
+                    forURL: sourceURL, format: format, destination: destination.path)
             } catch {
                 thrown = error
             }

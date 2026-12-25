@@ -68,6 +68,27 @@ struct StreamOption: Codable, Identifiable, Hashable {
         return true
     }
 
+    /// What to ask yt-dlp for when fetching this stream.
+    ///
+    /// The exact format id first, then an equivalent described by its
+    /// properties. Resolving and downloading are two separate extractions,
+    /// and the format set can differ between them -- a different client, or
+    /// simply YouTube offering something else a moment later -- at which
+    /// point a bare id is not found and the download fails outright. The
+    /// fallbacks keep the constraints that matter: H.264 and AAC in MPEG-4,
+    /// so whatever is substituted can still be merged.
+    var formatSelector: String {
+        let ceiling = height.map { "[height<=\($0)]" } ?? ""
+        switch kind {
+        case .videoOnly:
+            return "\(id)/bestvideo\(ceiling)[vcodec^=avc1][ext=mp4]/bestvideo[vcodec^=avc1][ext=mp4]"
+        case .audioOnly:
+            return "\(id)/bestaudio[acodec^=mp4a][ext=m4a]/bestaudio[ext=m4a]"
+        case .progressive:
+            return "\(id)/best\(ceiling)[vcodec^=avc1][acodec^=mp4a][ext=mp4]/best[ext=mp4]"
+        }
+    }
+
     /// True when this carries the video's own audio rather than a dub.
     var isOriginalLanguage: Bool { (languagePreference ?? 0) >= 10 }
 
