@@ -38,7 +38,7 @@ typedef NS_ERROR_ENUM(YTDLPBridgeErrorDomain, YTDLPBridgeErrorCode) {
 /// rather than through `error`.
 - (nullable NSString *)resolveJSONForURL:(NSString *)url error:(NSError **)error;
 
-/// Runs `ytdlp_bridge.download(url, formatID, destination)`, letting yt-dlp
+/// Runs `ytdlp_bridge.download(url, format, destination)`, letting yt-dlp
 /// fetch the bytes itself rather than handing the URL to URLSession.
 ///
 /// Blocks for the whole transfer and holds the interpreter, so call it from a
@@ -47,8 +47,10 @@ typedef NS_ERROR_ENUM(YTDLPBridgeErrorDomain, YTDLPBridgeErrorCode) {
 ///
 /// Cancel with `requestCancelOfDownloadTo:`; the lock is held here for the
 /// duration, so cancellation cannot come through another call.
+/// `format` is a yt-dlp format selector, not a bare id: downloading runs its
+/// own extraction, and an id captured during resolve may not exist in it.
 - (nullable NSString *)downloadJSONForURL:(NSString *)url
-                                 formatID:(NSString *)formatID
+                                   format:(NSString *)format
                               destination:(NSString *)destination
                                     error:(NSError **)error;
 
